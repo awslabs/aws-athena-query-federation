@@ -136,5 +136,7 @@ public class HiveRecordHandlerTest
         Assert.assertEquals(expectedPreparedStatement, preparedStatement);
         Mockito.verify(preparedStatement, Mockito.times(1))
                 .setDate(1, expectedDate);
+        Mockito.verify(this.connection).prepareStatement(
+                "SELECT `testCol1`, `testCol2`, `testCol3`, `testCol4` FROM `testSchema`.`testTable`  WHERE (`testCol2` = ?) AND p0");
     }
 }
