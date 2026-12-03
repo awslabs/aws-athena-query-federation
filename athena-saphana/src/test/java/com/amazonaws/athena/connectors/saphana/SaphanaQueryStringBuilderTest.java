@@ -29,7 +29,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
-
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -135,6 +135,36 @@ public class SaphanaQueryStringBuilderTest
 
         assertThrows(AthenaConnectorException.class,
                 () -> builder.getFromClauseWithSplit("", "SCHEMA", "TABLE", split));
+    }
+
+    @Test
+    public void getFromClauseWithSplit_withNegativePartitionId_throwsInvalidInput()
+    {
+        Split split = splitWithProperties(Map.of(BLOCK_PARTITION_COLUMN_NAME, "-1"));
+        SaphanaQueryStringBuilder builder = new SaphanaQueryStringBuilder(SAPHANA_QUOTE_CHARACTER,
+                new SaphanaFederationExpressionParser(SAPHANA_QUOTE_CHARACTER));
+
+        AthenaConnectorException ex = assertThrows(AthenaConnectorException.class,
+                () -> builder.getFromClauseWithSplit("", "SCHEMA", "TABLE", split));
+
+        assertTrue(ex.getMessage().contains("Invalid SAP HANA partition id"));
+        assertEquals(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString(),
+                ex.getErrorDetails().errorCode());
+    }
+
+    @Test
+    public void getFromClauseWithSplit_withLeadingZeroPartitionId_throwsInvalidInput()
+    {
+        Split split = splitWithProperties(Map.of(BLOCK_PARTITION_COLUMN_NAME, "01"));
+        SaphanaQueryStringBuilder builder = new SaphanaQueryStringBuilder(SAPHANA_QUOTE_CHARACTER,
+                new SaphanaFederationExpressionParser(SAPHANA_QUOTE_CHARACTER));
+
+        AthenaConnectorException ex = assertThrows(AthenaConnectorException.class,
+                () -> builder.getFromClauseWithSplit("", "SCHEMA", "TABLE", split));
+
+        assertTrue(ex.getMessage().contains("Invalid SAP HANA partition id"));
+        assertEquals(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString(),
+                ex.getErrorDetails().errorCode());
     }
 
     /**

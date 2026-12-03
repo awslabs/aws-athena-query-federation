@@ -72,7 +72,7 @@ public class SaphanaQueryStringBuilder extends JdbcSplitQueryBuilder
 
     private static final String SPATIAL_CONVERSION_FUNCTION_REGEX = "ST_([a-zA-Z]+)\\(\\)";
     private static final Pattern SPATIAL_CONVERSION_FUNCTION_PATTERN = Pattern.compile(SPATIAL_CONVERSION_FUNCTION_REGEX);
-    private static final Pattern POSITIVE_INTEGER_PARTITION_ID = Pattern.compile("^[1-9][0-9]*$");
+    private static final Pattern POSITIVE_INTEGER_PARTITION_ID = Pattern.compile("[1-9][0-9]*");
 
     public SaphanaQueryStringBuilder(String quoteCharacters, final FederationExpressionParser federationExpressionParser)
     {
