@@ -159,7 +159,7 @@ public class Db2MetadataHandlerTest extends TestBase {
 
         PreparedStatement partitionPreparedStatement = Mockito.mock(PreparedStatement.class);
         Mockito.when(this.connection.prepareStatement(Db2Constants.PARTITION_QUERY)).thenReturn(partitionPreparedStatement);
-        ResultSet partitionResultSet = mockResultSet(new String[] {"DATAPARTITIONID"}, new int[] {Types.INTEGER}, new Object[][] {{}}, new AtomicInteger(-1));
+        ResultSet partitionResultSet = mockResultSet(new String[] {"SEQNO"}, new int[] {Types.INTEGER}, new Object[][] {{}}, new AtomicInteger(-1));
         Mockito.when(partitionPreparedStatement.executeQuery()).thenReturn(partitionResultSet);
 
         GetTableLayoutResponse getTableLayoutResponse = this.db2MetadataHandler.doGetTableLayout(this.blockAllocator, getTableLayoutRequest);
@@ -189,7 +189,7 @@ public class Db2MetadataHandlerTest extends TestBase {
 
         PreparedStatement partitionPreparedStatement = Mockito.mock(PreparedStatement.class);
         Mockito.when(this.connection.prepareStatement(Db2Constants.PARTITION_QUERY)).thenReturn(partitionPreparedStatement);
-        ResultSet partitionResultSet = mockResultSet(new String[] {"DATAPARTITIONID"}, new int[] {Types.INTEGER}, new Object[][] {{}}, new AtomicInteger(-1));
+        ResultSet partitionResultSet = mockResultSet(new String[] {"SEQNO"}, new int[] {Types.INTEGER}, new Object[][] {{}}, new AtomicInteger(-1));
         Mockito.when(partitionPreparedStatement.executeQuery()).thenReturn(partitionResultSet);
 
         GetTableLayoutResponse getTableLayoutResponse = this.db2MetadataHandler.doGetTableLayout(this.blockAllocator, getTableLayoutRequest);
@@ -221,7 +221,7 @@ public class Db2MetadataHandlerTest extends TestBase {
 
         PreparedStatement partitionPreparedStatement = Mockito.mock(PreparedStatement.class);
         Mockito.when(this.connection.prepareStatement(Db2Constants.PARTITION_QUERY)).thenReturn(partitionPreparedStatement);
-        ResultSet partitionResultSet = mockResultSet(new String[] {"DATAPARTITIONID"}, new int[] {Types.INTEGER}, new Object[][] {{}}, new AtomicInteger(-1));
+        ResultSet partitionResultSet = mockResultSet(new String[] {"SEQNO"}, new int[] {Types.INTEGER}, new Object[][] {{}}, new AtomicInteger(-1));
         Mockito.when(partitionPreparedStatement.executeQuery()).thenReturn(partitionResultSet);
 
         GetTableLayoutResponse getTableLayoutResponse = this.db2MetadataHandler.doGetTableLayout(this.blockAllocator, getTableLayoutRequest);
@@ -252,7 +252,7 @@ public class Db2MetadataHandlerTest extends TestBase {
 
         PreparedStatement partitionPreparedStatement = Mockito.mock(PreparedStatement.class);
         Mockito.when(this.connection.prepareStatement(Db2Constants.PARTITION_QUERY)).thenReturn(partitionPreparedStatement);
-        ResultSet partitionResultSet = mockResultSet(new String[] {"DATAPARTITIONID"}, new int[] {Types.INTEGER}, new Object[][] {{}}, new AtomicInteger(-1));
+        ResultSet partitionResultSet = mockResultSet(new String[] {"SEQNO"}, new int[] {Types.INTEGER}, new Object[][] {{}}, new AtomicInteger(-1));
         Mockito.when(partitionPreparedStatement.executeQuery()).thenReturn(partitionResultSet);
 
         GetTableLayoutResponse getTableLayoutResponse = this.db2MetadataHandler.doGetTableLayout(this.blockAllocator, getTableLayoutRequest);
@@ -279,7 +279,7 @@ public class Db2MetadataHandlerTest extends TestBase {
 
         PreparedStatement partitionPreparedStatement = Mockito.mock(PreparedStatement.class);
         Mockito.when(this.connection.prepareStatement(Db2Constants.PARTITION_QUERY)).thenReturn(partitionPreparedStatement);
-        ResultSet partitionResultSet = mockResultSet(new String[]{"DATAPARTITIONID"}, new int[]{Types.INTEGER}, new Object[][]{{0}, {1}, {2}}, new AtomicInteger(-1));
+        ResultSet partitionResultSet = mockResultSet(new String[]{"SEQNO"}, new int[]{Types.INTEGER}, new Object[][]{{0}, {1}, {2}}, new AtomicInteger(-1));
         Mockito.when(partitionPreparedStatement.executeQuery()).thenReturn(partitionResultSet);
 
         PreparedStatement colNamePreparedStatement = Mockito.mock(PreparedStatement.class);
@@ -314,6 +314,48 @@ public class Db2MetadataHandlerTest extends TestBase {
         assertEquals(expectedSplits.size(), getSplitsResponse.getSplits().size());
         Set<Map<String, String>> actualSplits = getSplitsResponse.getSplits().stream().map(Split::getProperties).collect(Collectors.toSet());
         assertEquals(expectedSplits, actualSplits);
+    }
+
+    @Test
+    public void partitionQuery_selectsSeqno()
+    {
+        // DATAPARTITIONNUM() returns SEQNO, so the partition list must supply SEQNO as the partition number.
+        assertEquals("SELECT SEQNO FROM SYSCAT.DATAPARTITIONS WHERE TABSCHEMA = ? AND TABNAME = ? AND SEQNO >= 0", Db2Constants.PARTITION_QUERY);
+    }
+
+    @Test
+    public void doGetSplits_withSeparatorInColumnName_keepsFullColumnNameAndIntegerPartitionNumber()
+            throws Exception
+    {
+        // A column name that contains ":::" used to be cut at its first separator: column "LEGACY", partition number "ORDER DATE".
+        String columnName = "LEGACY:::ORDER DATE";
+        Constraints constraints = new Constraints(Collections.emptyMap(), Collections.emptyList(), Collections.emptyList(),
+                Constraints.DEFAULT_NO_LIMIT, Collections.emptyMap(), null);
+        TableName tableName = new TableName("testSchema", "testTable");
+
+        PreparedStatement partitionPreparedStatement = Mockito.mock(PreparedStatement.class);
+        Mockito.when(this.connection.prepareStatement(Db2Constants.PARTITION_QUERY)).thenReturn(partitionPreparedStatement);
+        ResultSet partitionResultSet = mockResultSet(new String[]{"SEQNO"}, new int[]{Types.INTEGER}, new Object[][]{{3}}, new AtomicInteger(-1));
+        Mockito.when(partitionPreparedStatement.executeQuery()).thenReturn(partitionResultSet);
+
+        PreparedStatement colNamePreparedStatement = Mockito.mock(PreparedStatement.class);
+        Mockito.when(this.connection.prepareStatement(Db2Constants.COLUMN_INFO_QUERY)).thenReturn(colNamePreparedStatement);
+        ResultSet colNameResultSet = mockResultSet(new String[]{"COLNAME"}, new int[]{Types.VARCHAR}, new Object[][]{{columnName}}, new AtomicInteger(-1));
+        Mockito.when(colNamePreparedStatement.executeQuery()).thenReturn(colNameResultSet);
+        Mockito.when(colNameResultSet.next()).thenReturn(true);
+
+        Schema partitionSchema = this.db2MetadataHandler.getPartitionSchema("testCatalogName");
+        Set<String> partitionCols = partitionSchema.getFields().stream().map(Field::getName).collect(Collectors.toSet());
+        GetTableLayoutRequest getTableLayoutRequest = new GetTableLayoutRequest(this.federatedIdentity, "testQueryId", "testCatalogName", tableName, constraints, partitionSchema, partitionCols);
+        GetTableLayoutResponse getTableLayoutResponse = this.db2MetadataHandler.doGetTableLayout(this.blockAllocator, getTableLayoutRequest);
+
+        GetSplitsRequest getSplitsRequest = new GetSplitsRequest(this.federatedIdentity, "testQueryId", "testCatalogName", tableName, getTableLayoutResponse.getPartitions(), new ArrayList<>(partitionCols), constraints, null);
+        GetSplitsResponse getSplitsResponse = this.db2MetadataHandler.doGetSplits(new BlockAllocatorImpl(), getSplitsRequest);
+
+        assertEquals(1, getSplitsResponse.getSplits().size());
+        Split split = getSplitsResponse.getSplits().iterator().next();
+        assertEquals(columnName, split.getProperty(Db2MetadataHandler.PARTITIONING_COLUMN));
+        assertEquals("3", split.getProperty(PARTITION_NUMBER));
     }
 
     @Test
@@ -596,7 +638,7 @@ public class Db2MetadataHandlerTest extends TestBase {
         
         PreparedStatement partitionPreparedStatement = Mockito.mock(PreparedStatement.class);
         Mockito.when(this.connection.prepareStatement(Db2Constants.PARTITION_QUERY)).thenReturn(partitionPreparedStatement);
-        ResultSet partitionResultSet = mockResultSet(new String[]{"DATAPARTITIONID"}, new int[]{Types.INTEGER}, new Object[][]{{0}}, new AtomicInteger(-1));
+        ResultSet partitionResultSet = mockResultSet(new String[]{"SEQNO"}, new int[]{Types.INTEGER}, new Object[][]{{0}}, new AtomicInteger(-1));
         Mockito.when(partitionPreparedStatement.executeQuery()).thenReturn(partitionResultSet);
         
         PreparedStatement colNamePreparedStatement = Mockito.mock(PreparedStatement.class);
@@ -735,7 +777,7 @@ public class Db2MetadataHandlerTest extends TestBase {
 
         PreparedStatement partitionPreparedStatement = Mockito.mock(PreparedStatement.class);
         Mockito.when(this.connection.prepareStatement(Db2Constants.PARTITION_QUERY)).thenReturn(partitionPreparedStatement);
-        ResultSet partitionResultSet = mockResultSet(new String[] {"DATAPARTITIONID"}, new int[] {Types.INTEGER}, new Object[][] {{}}, new AtomicInteger(-1));
+        ResultSet partitionResultSet = mockResultSet(new String[] {"SEQNO"}, new int[] {Types.INTEGER}, new Object[][] {{}}, new AtomicInteger(-1));
         Mockito.when(partitionPreparedStatement.executeQuery()).thenReturn(partitionResultSet);
 
         GetTableLayoutRequest getTableLayoutRequest = new GetTableLayoutRequest(this.federatedIdentity, "testQueryId", "testCatalogName", tableName, constraints, partitionSchema, partitionCols);
