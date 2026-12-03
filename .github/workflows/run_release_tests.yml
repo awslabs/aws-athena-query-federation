@@ -32,13 +32,18 @@ jobs:
       - name: Setup Repo Root Directory
         run: echo "COMMON_REPO_ROOT=$GITHUB_WORKSPACE" >> $GITHUB_ENV
 
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
       - name: install python library.
         run: |
           cd $GITHUB_WORKSPACE/athena_federation_testing;
           python -m venv perf_testing;
           source perf_testing/bin/activate;
           pip install -r requirements.txt;
-          echo PATH=$PATH >> $GITHUB_ENV
+          echo "$GITHUB_WORKSPACE/athena_federation_testing/perf_testing/bin" >> $GITHUB_PATH
 
       - name: Setup AWS Cred
         uses: aws-actions/configure-aws-credentials@v6
