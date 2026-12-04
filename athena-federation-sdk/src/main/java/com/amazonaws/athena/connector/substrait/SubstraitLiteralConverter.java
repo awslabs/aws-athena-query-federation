@@ -84,7 +84,8 @@ public final class SubstraitLiteralConverter
                 return Pair.of(literal.getBinary().toByteArray(), arrowType);
             case DECIMAL:
                 Expression.Literal.Decimal decimal = literal.getDecimal();
-                arrowType = new ArrowType.Decimal(decimal.getPrecision(), decimal.getScale(), 16);
+                // ArrowType.Decimal takes a bit width (128 or 256); the 16 below is the byte width of the Substrait value.
+                arrowType = new ArrowType.Decimal(decimal.getPrecision(), decimal.getScale(), 128);
                 return Pair.of(DecimalUtil.getBigDecimalFromBytes(decimal.getValue().toByteArray(),
                         decimal.getScale(), 16), arrowType);
             case DATE:
