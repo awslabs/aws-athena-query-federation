@@ -183,6 +183,39 @@ public class Db2As400MetadataHandlerTest extends TestBase {
     }
 
     @Test
+    public void doGetSplits_withSeparatorInColumnName_keepsFullColumnName()
+            throws Exception {
+        // A column name that contains ":::" used to be cut at its first separator: column "LEGACY", partition "ORDER DATE".
+        String columnName = "LEGACY:::ORDER DATE";
+        Constraints constraints = Mockito.mock(Constraints.class);
+        TableName tableName = new TableName("testSchema", "testTable");
+
+        PreparedStatement partitionPreparedStatement = Mockito.mock(PreparedStatement.class);
+        Mockito.when(this.connection.prepareStatement(Db2As400Constants.PARTITION_QUERY)).thenReturn(partitionPreparedStatement);
+        ResultSet partitionResultSet = mockResultSet(new String[]{"TABLE_PARTITION"}, new int[]{Types.VARCHAR}, new Object[][]{{"PART0003"}}, new AtomicInteger(-1));
+        Mockito.when(partitionPreparedStatement.executeQuery()).thenReturn(partitionResultSet);
+
+        PreparedStatement colNamePreparedStatement = Mockito.mock(PreparedStatement.class);
+        Mockito.when(this.connection.prepareStatement(Db2As400Constants.COLUMN_INFO_QUERY)).thenReturn(colNamePreparedStatement);
+        ResultSet colNameResultSet = mockResultSet(new String[]{"COLUMN_NAME"}, new int[]{Types.VARCHAR}, new Object[][]{{columnName}}, new AtomicInteger(-1));
+        Mockito.when(colNamePreparedStatement.executeQuery()).thenReturn(colNameResultSet);
+        Mockito.when(colNameResultSet.next()).thenReturn(true);
+
+        Schema partitionSchema = this.db2As400MetadataHandler.getPartitionSchema("testCatalogName");
+        Set<String> partitionCols = partitionSchema.getFields().stream().map(Field::getName).collect(Collectors.toSet());
+        GetTableLayoutRequest getTableLayoutRequest = new GetTableLayoutRequest(this.federatedIdentity, "testQueryId", "testCatalogName", tableName, constraints, partitionSchema, partitionCols);
+        GetTableLayoutResponse getTableLayoutResponse = this.db2As400MetadataHandler.doGetTableLayout(this.blockAllocator, getTableLayoutRequest);
+
+        GetSplitsRequest getSplitsRequest = new GetSplitsRequest(this.federatedIdentity, "testQueryId", "testCatalogName", tableName, getTableLayoutResponse.getPartitions(), new ArrayList<>(partitionCols), constraints, null);
+        GetSplitsResponse getSplitsResponse = this.db2As400MetadataHandler.doGetSplits(new BlockAllocatorImpl(), getSplitsRequest);
+
+        Assert.assertEquals(1, getSplitsResponse.getSplits().size());
+        Split split = getSplitsResponse.getSplits().iterator().next();
+        Assert.assertEquals(columnName, split.getProperty(Db2As400MetadataHandler.PARTITIONING_COLUMN));
+        Assert.assertEquals("PART0003", split.getProperty(PARTITION_NUMBER));
+    }
+
+    @Test
     public void doGetTable()
             throws Exception
     {
