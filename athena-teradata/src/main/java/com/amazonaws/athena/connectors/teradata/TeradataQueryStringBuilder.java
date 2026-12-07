@@ -40,7 +40,7 @@ public class TeradataQueryStringBuilder extends JdbcSplitQueryBuilder
      * Teradata's system-derived PARTITION column always reports a partition number, so a split value
      * that is not a number cannot have come from the database and is never safe to inline.
      */
-    private static final Pattern PARTITION_NUMBER = Pattern.compile("^\\d+$");
+    private static final Pattern PARTITION_NUMBER = Pattern.compile("[0-9]+");
 
     public TeradataQueryStringBuilder(String quoteCharacters, final FederationExpressionParser federationExpressionParser)
     {
@@ -71,7 +71,7 @@ public class TeradataQueryStringBuilder extends JdbcSplitQueryBuilder
         }
 
         if (!isValidPartitionNumber(partition)) {
-            throw new AthenaConnectorException("Invalid Teradata partition number (expected non-negative integer): " + partition,
+            throw new AthenaConnectorException("Invalid Teradata partition number in split; expected a non-negative integer",
                     ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
         }
 
