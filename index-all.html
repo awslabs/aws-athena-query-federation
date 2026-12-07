@@ -8060,6 +8060,10 @@ $('.navPadding').css('padding-top', $('.fixedNav').css("height"));
 <dd>
 <div class="block">Builds Hive-safe quoted identifiers for dynamic SQL.</div>
 </dd>
+<dt><a href="com/amazonaws/athena/connectors/hortonworks/HiveUtils.html" title="class in com.amazonaws.athena.connectors.hortonworks"><span class="typeNameLink">HiveUtils</span></a> - Class in <a href="com/amazonaws/athena/connectors/hortonworks/package-summary.html">com.amazonaws.athena.connectors.hortonworks</a></dt>
+<dd>
+<div class="block">Builds Hive-safe quoted identifiers for dynamic SQL.</div>
+</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/redis/lettuce/RedisCommandsWrapper.html#hmset(K,java.util.Map)">hmset(K, Map&lt;K, V&gt;)</a></span> - Method in class com.amazonaws.athena.connectors.redis.lettuce.<a href="com/amazonaws/athena/connectors/redis/lettuce/RedisCommandsWrapper.html" title="class in com.amazonaws.athena.connectors.redis.lettuce">RedisCommandsWrapper</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="com/amazonaws/athena/connectors/hortonworks/HortonworksEnvironmentProperties.html" title="class in com.amazonaws.athena.connectors.hortonworks"><span class="typeNameLink">HortonworksEnvironmentProperties</span></a> - Class in <a href="com/amazonaws/athena/connectors/hortonworks/package-summary.html">com.amazonaws.athena.connectors.hortonworks</a></dt>
@@ -8843,6 +8847,10 @@ $('.navPadding').css('padding-top', $('.fixedNav').css("height"));
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connector/lambda/domain/predicate/functions/StandardFunctions.html#LIKE_PATTERN_FUNCTION_NAME">LIKE_PATTERN_FUNCTION_NAME</a></span> - com.amazonaws.athena.connector.lambda.domain.predicate.functions.<a href="com/amazonaws/athena/connector/lambda/domain/predicate/functions/StandardFunctions.html" title="enum in com.amazonaws.athena.connector.lambda.domain.predicate.functions">StandardFunctions</a></dt>
 <dd>&nbsp;</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/cloudera/HiveUtils.html#likePatternLiteral(java.lang.String)">likePatternLiteral(String)</a></span> - Static method in class com.amazonaws.athena.connectors.cloudera.<a href="com/amazonaws/athena/connectors/cloudera/HiveUtils.html" title="class in com.amazonaws.athena.connectors.cloudera">HiveUtils</a></dt>
+<dd>
+<div class="block">Single-quoted pattern for <code>SHOW TABLE EXTENDED IN ... LIKE '...'</code>.</div>
+</dd>
+<dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/hortonworks/HiveUtils.html#likePatternLiteral(java.lang.String)">likePatternLiteral(String)</a></span> - Static method in class com.amazonaws.athena.connectors.hortonworks.<a href="com/amazonaws/athena/connectors/hortonworks/HiveUtils.html" title="class in com.amazonaws.athena.connectors.hortonworks">HiveUtils</a></dt>
 <dd>
 <div class="block">Single-quoted pattern for <code>SHOW TABLE EXTENDED IN ... LIKE '...'</code>.</div>
 </dd>
@@ -10305,6 +10313,11 @@ $('.navPadding').css('padding-top', $('.fixedNav').css("height"));
 <div class="block"><code>schema.table</code> for metadata statements, upper-casing each segment then quoting so names
  cannot break out of identifier context.</div>
 </dd>
+<dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/hortonworks/HiveUtils.html#qualifiedTableForMetadataSql(com.amazonaws.athena.connector.lambda.domain.TableName)">qualifiedTableForMetadataSql(TableName)</a></span> - Static method in class com.amazonaws.athena.connectors.hortonworks.<a href="com/amazonaws/athena/connectors/hortonworks/HiveUtils.html" title="class in com.amazonaws.athena.connectors.hortonworks">HiveUtils</a></dt>
+<dd>
+<div class="block"><code>schema.table</code> for metadata statements, upper-casing each segment then quoting so names
+ cannot break out of identifier context.</div>
+</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/dynamodb/qpt/DDBQueryPassthrough.html#QUERY">QUERY</a></span> - Static variable in class com.amazonaws.athena.connectors.dynamodb.qpt.<a href="com/amazonaws/athena/connectors/dynamodb/qpt/DDBQueryPassthrough.html" title="class in com.amazonaws.athena.connectors.dynamodb.qpt">DDBQueryPassthrough</a></dt>
 <dd>&nbsp;</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/elasticsearch/qpt/ElasticsearchQueryPassthrough.html#QUERY">QUERY</a></span> - Static variable in class com.amazonaws.athena.connectors.elasticsearch.qpt.<a href="com/amazonaws/athena/connectors/elasticsearch/qpt/ElasticsearchQueryPassthrough.html" title="class in com.amazonaws.athena.connectors.elasticsearch.qpt">ElasticsearchQueryPassthrough</a></dt>
@@ -10397,6 +10410,10 @@ $('.navPadding').css('padding-top', $('.fixedNav').css("height"));
 <div class="block">Wraps a single identifier in backticks; doubles any embedded backticks.</div>
 </dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/cloudera/ImpalaUtils.html#quoteIdentifier(java.lang.String)">quoteIdentifier(String)</a></span> - Static method in class com.amazonaws.athena.connectors.cloudera.<a href="com/amazonaws/athena/connectors/cloudera/ImpalaUtils.html" title="class in com.amazonaws.athena.connectors.cloudera">ImpalaUtils</a></dt>
+<dd>
+<div class="block">Wraps a single identifier in backticks; doubles any embedded backticks.</div>
+</dd>
+<dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/hortonworks/HiveUtils.html#quoteIdentifier(java.lang.String)">quoteIdentifier(String)</a></span> - Static method in class com.amazonaws.athena.connectors.hortonworks.<a href="com/amazonaws/athena/connectors/hortonworks/HiveUtils.html" title="class in com.amazonaws.athena.connectors.hortonworks">HiveUtils</a></dt>
 <dd>
 <div class="block">Wraps a single identifier in backticks; doubles any embedded backticks.</div>
 </dd>
