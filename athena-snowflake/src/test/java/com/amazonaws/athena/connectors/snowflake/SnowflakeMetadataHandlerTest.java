@@ -1330,6 +1330,9 @@ public class SnowflakeMetadataHandlerTest
             if (sql.contains("GROUP BY")) {
                 return uniquenessStatement;
             }
+            if (sql.equals(MATERIALIZED_VIEW_CHECK_QUERY)) {
+                return viewStatement;
+            }
             if (sql.contains("information_schema.tables")) {
                 return countStatement;
             }
@@ -1397,6 +1400,9 @@ public class SnowflakeMetadataHandlerTest
             if (sql.contains("GROUP BY")) {
                 return uniquenessStatement;
             }
+            if (sql.equals(MATERIALIZED_VIEW_CHECK_QUERY)) {
+                return viewStatement;
+            }
             if (sql.contains("information_schema.tables")) {
                 return countStatement;
             }
@@ -1454,6 +1460,9 @@ public class SnowflakeMetadataHandlerTest
             }
             if (sql.contains("GROUP BY")) {
                 return uniquenessStatement;
+            }
+            if (sql.equals(MATERIALIZED_VIEW_CHECK_QUERY)) {
+                return viewStatement;
             }
             if (sql.contains("information_schema.tables")) {
                 return countStatement;
