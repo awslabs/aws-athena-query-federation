@@ -3,16 +3,16 @@
     <parent>
         <artifactId>aws-athena-query-federation</artifactId>
         <groupId>com.amazonaws</groupId>
-        <version>2022.47.1</version>
+        <version>2026.49.1</version>
     </parent>
     <modelVersion>4.0.0</modelVersion>
     <artifactId>athena-influxdb</artifactId>
-    <version>2022.47.1</version>
+    <version>2026.49.1</version>
     <properties>
         <!-- Empty by default. The arrow-unsafe-jdk23plus profile (below) fills this with the
              sun-misc-unsafe-memory-access=allow option on JDK 23+, where it exists. It stays empty on
              JDK 17/21 (the CI build JDK), where that option does not exist and would abort the test JVM. -->
-        <influxdbArrowUnsafeArg></influxdbArrowUnsafeArg>
+        <influxdbArrowUnsafeArg/>
         <!-- JVM options for the surefire and failsafe test forks. Arrow's off-heap allocator uses Netty's
              sun.misc.Unsafe path. JDK 24+ denies Unsafe memory access by default (JEP 498), so on those
              JDKs the test fork opts back in via influxdbArrowUnsafeArg, or Arrow buffer allocation fails
@@ -23,7 +23,7 @@
         <dependency>
             <groupId>com.amazonaws</groupId>
             <artifactId>aws-athena-federation-sdk</artifactId>
-            <version>${project.version}</version>
+            <version>2026.49.1</version>
             <exclusions>
                 <exclusion>
                     <groupId>commons-logging</groupId>
@@ -161,7 +161,7 @@
                     <transformers>
                         <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                         <transformer implementation="com.github.edwgiz.maven_shade_plugin.log4j2_cache_transformer.PluginsCacheFileTransformer">
-                        </transformer>
+</transformer>
                     </transformers>
                 </configuration>
                 <dependencies>
