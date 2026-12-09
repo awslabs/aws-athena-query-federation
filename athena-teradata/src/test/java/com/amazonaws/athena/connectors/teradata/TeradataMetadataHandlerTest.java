@@ -134,6 +134,28 @@ public class TeradataMetadataHandlerTest
     private static final int MAX_SPLITS_COUNT = 1000_000;
     private static final int MAX_SPLITS_COUNT_PLUS_ONE = 1000_001;
 
+    @Test
+    public void doGetTableLayout_withQuotesInSchemaAndTableName_doublesEmbeddedQuotes()
+            throws Exception
+    {
+        Constraints constraints = Mockito.mock(Constraints.class);
+        TableName tableName = new TableName("sch\"ema", "te\"st");
+        Set<String> partitionCols = new HashSet<>(Arrays.asList(TEST_PARTITION_COLUMN));
+        GetTableLayoutRequest getTableLayoutRequest = new GetTableLayoutRequest(this.federatedIdentity, TEST_QUERY_ID, TEST_CATALOG_NAME, tableName, constraints, this.partitionSchema, partitionCols);
+
+        PreparedStatement preparedStatement = Mockito.mock(PreparedStatement.class);
+        String expectedQuery = "Select DISTINCT " + TEST_PARTITION_COLUMN + " FROM \"sch\"\"ema\".\"te\"\"st\" where 1= ?";
+        Mockito.when(this.connection.prepareStatement(expectedQuery)).thenReturn(preparedStatement);
+        ResultSet resultSet = mockResultSet(new String[] {TEST_PARTITION_COLUMN}, new int[] {Types.VARCHAR}, new Object[][] {{"0"}}, new AtomicInteger(-1));
+        Mockito.when(preparedStatement.executeQuery()).thenReturn(resultSet);
+        Mockito.when(this.connection.getMetaData().getSearchStringEscape()).thenReturn(null);
+
+        GetTableLayoutResponse response = this.teradataMetadataHandler.doGetTableLayout(this.blockAllocator, getTableLayoutRequest);
+
+        Assert.assertEquals(1, response.getPartitions().getRowCount());
+        Mockito.verify(this.connection).prepareStatement(expectedQuery);
+    }
+
     private static final Schema PARTITION_SCHEMA = SchemaBuilder.newBuilder().addField(TEST_PARTITION_COLUMN, org.apache.arrow.vector.types.Types.MinorType.VARCHAR.getType()).build();
     private DatabaseConnectionConfig databaseConnectionConfig = new DatabaseConnectionConfig(TEST_CATALOG, TeradataConstants.TERADATA_NAME, JDBC_URL);
     private TeradataMetadataHandler teradataMetadataHandler;
@@ -190,8 +212,8 @@ public class TeradataMetadataHandlerTest
         GetTableLayoutRequest getTableLayoutRequest = new GetTableLayoutRequest(this.federatedIdentity, TEST_QUERY_ID, TEST_CATALOG_NAME, tableName, constraints, partitionSchema, partitionCols);
 
         PreparedStatement preparedStatement = Mockito.mock(PreparedStatement.class);
-        String GET_PARTITIONS_QUERY = "Select DISTINCT " + TEST_PARTITION_COLUMN + " FROM " + getTableLayoutRequest.getTableName().getSchemaName() + "." +
-                getTableLayoutRequest.getTableName().getTableName() + " where 1= ?";
+        String GET_PARTITIONS_QUERY = "Select DISTINCT " + TEST_PARTITION_COLUMN + " FROM \"" + getTableLayoutRequest.getTableName().getSchemaName() + "\".\"" +
+                getTableLayoutRequest.getTableName().getTableName() + "\" where 1= ?";
         Mockito.when(this.connection.prepareStatement(GET_PARTITIONS_QUERY)).thenReturn(preparedStatement);
 
         String[] columns = {TEST_PARTITION_COLUMN};
@@ -230,8 +252,8 @@ public class TeradataMetadataHandlerTest
         GetTableLayoutRequest getTableLayoutRequest = new GetTableLayoutRequest(this.federatedIdentity, TEST_QUERY_ID, TEST_CATALOG_NAME, tableName, constraints, partitionSchema, partitionCols);
 
         PreparedStatement preparedStatement = Mockito.mock(PreparedStatement.class);
-        String GET_PARTITIONS_QUERY = "Select DISTINCT " + TEST_PARTITION_COLUMN + " FROM " + getTableLayoutRequest.getTableName().getSchemaName() + "." +
-                getTableLayoutRequest.getTableName().getTableName() + " where 1= ?";
+        String GET_PARTITIONS_QUERY = "Select DISTINCT " + TEST_PARTITION_COLUMN + " FROM \"" + getTableLayoutRequest.getTableName().getSchemaName() + "\".\"" +
+                getTableLayoutRequest.getTableName().getTableName() + "\" where 1= ?";
         Mockito.when(this.connection.prepareStatement(GET_PARTITIONS_QUERY)).thenReturn(preparedStatement);
 
         String[] columns = {TEST_PARTITION_COLUMN};
@@ -300,8 +322,8 @@ public class TeradataMetadataHandlerTest
         Set<String> partitionCols = partitionSchema.getFields().stream().map(Field::getName).collect(Collectors.toSet());
         GetTableLayoutRequest getTableLayoutRequest = new GetTableLayoutRequest(this.federatedIdentity, "testQueryId", "testCatalogName", tableName, constraints, partitionSchema, partitionCols);
 
-        String GET_PARTITIONS_QUERY = "Select DISTINCT " + TEST_PARTITION_COLUMN + " FROM " + getTableLayoutRequest.getTableName().getSchemaName() + "." +
-                getTableLayoutRequest.getTableName().getTableName() + " where 1= ?";
+        String GET_PARTITIONS_QUERY = "Select DISTINCT " + TEST_PARTITION_COLUMN + " FROM \"" + getTableLayoutRequest.getTableName().getSchemaName() + "\".\"" +
+                getTableLayoutRequest.getTableName().getTableName() + "\" where 1= ?";
         Mockito.when(this.connection.prepareStatement(GET_PARTITIONS_QUERY)).thenReturn(preparedStatement);
 
         GetTableLayoutResponse getTableLayoutResponse = this.teradataMetadataHandler.doGetTableLayout(blockAllocator, getTableLayoutRequest);
@@ -330,8 +352,8 @@ public class TeradataMetadataHandlerTest
         GetTableLayoutRequest getTableLayoutRequest = new GetTableLayoutRequest(this.federatedIdentity, TEST_QUERY_ID, TEST_CATALOG_NAME, tableName, constraints, partitionSchema, partitionCols);
 
         PreparedStatement preparedStatement = Mockito.mock(PreparedStatement.class);
-        String GET_PARTITIONS_QUERY = "Select DISTINCT " + TEST_PARTITION_COLUMN + " FROM " + getTableLayoutRequest.getTableName().getSchemaName() + "." +
-                getTableLayoutRequest.getTableName().getTableName() + " where 1= ?";
+        String GET_PARTITIONS_QUERY = "Select DISTINCT " + TEST_PARTITION_COLUMN + " FROM \"" + getTableLayoutRequest.getTableName().getSchemaName() + "\".\"" +
+                getTableLayoutRequest.getTableName().getTableName() + "\" where 1= ?";
         Mockito.when(this.connection.prepareStatement(GET_PARTITIONS_QUERY)).thenReturn(preparedStatement);
 
         String[] columns = {TEST_PARTITION_COLUMN};
@@ -647,8 +669,8 @@ public class TeradataMetadataHandlerTest
 
     private String buildPartitionCountQuery(GetTableLayoutRequest request)
     {
-        return "Select  count(distinct " + TEST_PARTITION_COLUMN + " ) as " + PARTITION_COUNT_COLUMN + " FROM " + request.getTableName().getSchemaName() + "." +
-                request.getTableName().getTableName() + " where 1= ?";
+        return "Select  count(distinct " + TEST_PARTITION_COLUMN + " ) as " + PARTITION_COUNT_COLUMN + " FROM \"" + request.getTableName().getSchemaName() + "\".\"" +
+                request.getTableName().getTableName() + "\" where 1= ?";
     }
 
     private void mockPartitionCountQuery(GetTableLayoutRequest request, String countValue) throws SQLException
@@ -665,8 +687,8 @@ public class TeradataMetadataHandlerTest
 
     private String buildPartitionDetailsQuery(GetTableLayoutRequest request)
     {
-        return "Select DISTINCT " + TEST_PARTITION_COLUMN + " FROM " + request.getTableName().getSchemaName() + "." +
-                request.getTableName().getTableName() + " where 1= ?";
+        return "Select DISTINCT " + TEST_PARTITION_COLUMN + " FROM \"" + request.getTableName().getSchemaName() + "\".\"" +
+                request.getTableName().getTableName() + "\" where 1= ?";
     }
 
     private void mockPartitionDetailsQuery(GetTableLayoutRequest request, Object[][] values) throws SQLException
