@@ -802,23 +802,64 @@ public class JdbcRecordHandlerTest
     }
 
     /**
-     * An export request without the passthrough function signature is rejected before any SQL runs or any S3 write
-     * happens, exactly like the normal passthrough path.
+     * The async query API sends QUERY and ExportSchema with no function signature; that export must run.
      */
     @Test
-    public void testExportWithoutSignatureIsRejected() throws Exception
+    public void testExportWithoutSignatureRuns() throws Exception
     {
         S3Client mockS3 = Mockito.mock(S3Client.class);
+        java.util.Map<String, byte[]> written = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
+        captureS3Puts(mockS3, written);
         JdbcRecordHandler handler = h2ExportHandler("jdbc:h2:mem:jdbcnosig;DB_CLOSE_DELAY=-1", mockS3, com.google.common.collect.ImmutableMap.of());
+        Map<String, String> qptArgs = exportArgs("SELECT 1 AS x");
+        qptArgs.remove(com.amazonaws.athena.connector.lambda.metadata.optimizations.querypassthrough.QueryPassthroughSignature.SCHEMA_FUNCTION_NAME);
+        Split split = exportSplit(new com.amazonaws.athena.connector.lambda.security.LocalKeyFactory().create());
+
+        handler.doReadRecords(new BlockAllocatorImpl(), exportRequest(qptArgs, split));
+
+        String spillKey = ((S3SpillLocation) split.getSpillLocation()).getKey();
+        Assert.assertTrue(written.containsKey(spillKey + ".0"));
+        Assert.assertTrue(written.containsKey(spillKey + ".schema"));
+    }
+
+    /**
+     * An export request whose function signature belongs to another connector is rejected before any S3 write.
+     */
+    @Test
+    public void testExportWithWrongSignatureIsRejected() throws Exception
+    {
+        S3Client mockS3 = Mockito.mock(S3Client.class);
+        JdbcRecordHandler handler = h2ExportHandler("jdbc:h2:mem:jdbcbadsig;DB_CLOSE_DELAY=-1", mockS3, com.google.common.collect.ImmutableMap.of());
         Map<String, String> qptArgs = exportArgs("SELECT 1");
+        qptArgs.put(com.amazonaws.athena.connector.lambda.metadata.optimizations.querypassthrough.QueryPassthroughSignature.SCHEMA_FUNCTION_NAME, "OTHER.FUNCTION");
+
+        try {
+            handler.doReadRecords(new BlockAllocatorImpl(), exportRequest(qptArgs, exportSplit(null)));
+            Assert.fail("expected the wrong signature to be rejected");
+        }
+        catch (AthenaConnectorException expected) {
+            Assert.assertTrue(expected.getMessage().contains("Function Signature doesn't match implementation's"));
+        }
+        Mockito.verify(mockS3, Mockito.never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+    }
+
+    /**
+     * An export request without a signature still needs a non-empty QUERY.
+     */
+    @Test
+    public void testExportWithoutSignatureOrQueryIsRejected() throws Exception
+    {
+        S3Client mockS3 = Mockito.mock(S3Client.class);
+        JdbcRecordHandler handler = h2ExportHandler("jdbc:h2:mem:jdbcnoquery;DB_CLOSE_DELAY=-1", mockS3, com.google.common.collect.ImmutableMap.of());
+        Map<String, String> qptArgs = exportArgs(" ");
         qptArgs.remove(com.amazonaws.athena.connector.lambda.metadata.optimizations.querypassthrough.QueryPassthroughSignature.SCHEMA_FUNCTION_NAME);
 
         try {
             handler.doReadRecords(new BlockAllocatorImpl(), exportRequest(qptArgs, exportSplit(null)));
-            Assert.fail("expected the missing signature to be rejected");
+            Assert.fail("expected the empty QUERY to be rejected");
         }
         catch (AthenaConnectorException expected) {
-            // verify() failed
+            Assert.assertTrue(expected.getMessage().contains("Missing Query Passthrough Value for Argument: QUERY"));
         }
         Mockito.verify(mockS3, Mockito.never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
     }

@@ -56,6 +56,7 @@ import com.amazonaws.athena.connector.lambda.domain.spill.S3SpillLocation;
 import com.amazonaws.athena.connector.lambda.domain.spill.SpillLocation;
 import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.handlers.RecordHandler;
+import com.amazonaws.athena.connector.lambda.metadata.optimizations.querypassthrough.QueryPassthroughSignature;
 import com.amazonaws.athena.connector.lambda.records.ReadRecordsRequest;
 import com.amazonaws.athena.connector.lambda.records.RecordResponse;
 import com.amazonaws.athena.connector.lambda.records.RemoteReadRecordsResponse;
@@ -200,9 +201,7 @@ public abstract class JdbcRecordHandler
         if (!isExportSchemaRequest(request.getConstraints())) {
             return super.doReadRecords(allocator, request);
         }
-        // Same checks buildQueryPassthroughSql applies on the normal passthrough path: the function signature must
-        // match this connector's and QUERY must be present and non-empty.
-        queryPassthrough.verify(request.getConstraints().getQueryPassthroughArguments());
+        verifyExportArguments(request.getConstraints().getQueryPassthroughArguments());
 
         List<SpillLocation> spillLocations = new ArrayList<>();
         // The row source (live JDBC vs a pre-exported artifact) is an overridable detail; the response contract is
@@ -212,6 +211,23 @@ public abstract class JdbcRecordHandler
 
         return new RemoteReadRecordsResponse(request.getCatalogName(), derivedSchema, spillLocations,
                 request.getSplit().getEncryptionKey());
+    }
+
+    /**
+     * Export requests come from the async query API, which sends QUERY and ExportSchema without a function
+     * signature. A signature, when present, must still match this connector's; QUERY must be present and non-empty.
+     */
+    private void verifyExportArguments(Map<String, String> queryPassthroughArguments)
+    {
+        if (queryPassthroughArguments.containsKey(QueryPassthroughSignature.SCHEMA_FUNCTION_NAME)) {
+            queryPassthrough.verify(queryPassthroughArguments);
+            return;
+        }
+        String query = queryPassthroughArguments.get(JdbcQueryPassthrough.QUERY);
+        if (query == null || query.trim().isEmpty()) {
+            throw new AthenaConnectorException("Missing Query Passthrough Value for Argument: " + JdbcQueryPassthrough.QUERY,
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
+        }
     }
 
     /**
