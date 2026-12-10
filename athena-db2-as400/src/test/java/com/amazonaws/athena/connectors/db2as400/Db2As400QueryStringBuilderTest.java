@@ -24,6 +24,7 @@ import com.amazonaws.athena.connector.lambda.data.SchemaBuilder;
 import com.amazonaws.athena.connector.lambda.domain.Split;
 import com.amazonaws.athena.connector.lambda.domain.predicate.Constraints;
 import com.amazonaws.athena.connector.lambda.domain.predicate.QueryPlan;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import io.substrait.isthmus.SqlToSubstrait;
 import io.substrait.isthmus.calcite.SubstraitSchema;
 import io.substrait.plan.PlanProtoConverter;
@@ -99,6 +100,32 @@ public class Db2As400QueryStringBuilderTest {
         Mockito.when(split.getProperty(Mockito.eq("partition_number"))).thenReturn("PART0003");
         Mockito.when(split.getProperty(Mockito.eq("PARTITIONING_COLUMN"))).thenReturn("LEGACY:::ORDER DATE");
         Assert.assertEquals(List.of(" DATAPARTITIONNUM(\"LEGACY:::ORDER DATE\") = PART0003"), builder.getPartitionWhereClauses(split));
+    }
+
+    @Test
+    public void getPartitionWhereClauses_nonNameValue_isRejected()
+    {
+        for (String bad : new String[] {"A B", "A\"B", "A)B", "A,B", "A=B", "A.B", "A/B", ""}) {
+            Db2As400QueryStringBuilder builder = new Db2As400QueryStringBuilder(QUOTE_CHARACTER);
+            Split split = Mockito.mock(Split.class);
+            Mockito.when(split.getProperty(Mockito.eq("partition_number"))).thenReturn(bad);
+            Mockito.when(split.getProperty(Mockito.eq("PARTITIONING_COLUMN"))).thenReturn("PC");
+            Assert.assertThrows(AthenaConnectorException.class, () -> builder.getPartitionWhereClauses(split));
+        }
+    }
+
+    @Test
+    public void buildSql_queryPlanPath_nonNameValue_isRejectedBeforePrepare() throws Exception
+    {
+        Connection connection = Mockito.mock(Connection.class);
+        Split split = Mockito.mock(Split.class);
+        Mockito.when(split.getProperty(Mockito.eq("partition_number"))).thenReturn("A B");
+        Mockito.when(split.getProperty(Mockito.eq("PARTITIONING_COLUMN"))).thenReturn("PC");
+        // The query-plan path wraps the failure in a RuntimeException.
+        RuntimeException e = Assert.expectThrows(RuntimeException.class,
+                () -> newBuilder().buildSql(connection, null, "test_schema", "test_table", ARROW_SCHEMA, queryPlanConstraints(), split));
+        Assert.assertTrue(e.getCause() instanceof AthenaConnectorException, String.valueOf(e.getCause()));
+        Mockito.verify(connection, Mockito.never()).prepareStatement(Mockito.anyString());
     }
 
     @Test
