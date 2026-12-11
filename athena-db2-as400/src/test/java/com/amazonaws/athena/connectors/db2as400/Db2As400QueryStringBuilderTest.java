@@ -71,6 +71,37 @@ public class Db2As400QueryStringBuilderTest {
     }
 
     @Test
+    public void getFromClauseWithSplit_plainNames_sqlUnchanged()
+    {
+        Split split = Mockito.mock(Split.class);
+        Assert.assertEquals(" FROM MY_LIB1.tbl$#@_2 ", newBuilder().getFromClauseWithSplit(null, "MY_LIB1", "tbl$#@_2", split));
+        Assert.assertEquals(" FROM \"cat\".lib.tbl ", newBuilder().getFromClauseWithSplit("cat", "lib", "tbl", split));
+    }
+
+    @Test
+    public void getFromClauseWithSplit_nonNameSchemaOrTable_isRejected()
+    {
+        Split split = Mockito.mock(Split.class);
+        for (String bad : new String[] {"A B", "A\"B", "A)B", "A,B", "A=B", "A.B", "A;B", "A-B"}) {
+            Assert.assertThrows(AthenaConnectorException.class, () -> newBuilder().getFromClauseWithSplit(null, bad, "tbl", split));
+            Assert.assertThrows(AthenaConnectorException.class, () -> newBuilder().getFromClauseWithSplit(null, "lib", bad, split));
+        }
+        // An empty table name is also rejected. An empty schema is allowed: it is left out of the FROM clause.
+        Assert.assertThrows(AthenaConnectorException.class, () -> newBuilder().getFromClauseWithSplit(null, "lib", "", split));
+    }
+
+    @Test
+    public void buildSql_classicPath_nonNameTable_isRejectedBeforePrepare() throws Exception
+    {
+        Connection connection = Mockito.mock(Connection.class);
+        Split split = Mockito.mock(Split.class);
+        Mockito.when(split.getProperties()).thenReturn(Collections.emptyMap());
+        Assert.assertThrows(AthenaConnectorException.class,
+                () -> newBuilder().buildSql(connection, null, "lib", "A B", ARROW_SCHEMA, Mockito.mock(Constraints.class), split));
+        Mockito.verify(connection, Mockito.never()).prepareStatement(Mockito.anyString());
+    }
+
+    @Test
     public void testGetPartitionWhereClauses()
     {
         Db2As400QueryStringBuilder builder = new Db2As400QueryStringBuilder(QUOTE_CHARACTER);

@@ -36,7 +36,7 @@ public class Db2As400QueryStringBuilder extends JdbcSplitQueryBuilder
 {
     private static final Logger LOGGER = LoggerFactory.getLogger(Db2As400QueryStringBuilder.class);
     // Plain (undelimited) Db2 for i names: letters, digits, underscore, $, #, @. Excludes quotes, spaces, parentheses and operators.
-    private static final Pattern PLAIN_PARTITION_VALUE = Pattern.compile("[A-Za-z0-9_$#@]{1,128}");
+    private static final Pattern PLAIN_NAME = Pattern.compile("[A-Za-z0-9_$#@]{1,128}");
     public Db2As400QueryStringBuilder(String quoteCharacters)
     {
         super(quoteCharacters);
@@ -60,9 +60,9 @@ public class Db2As400QueryStringBuilder extends JdbcSplitQueryBuilder
             tableName.append(quote(catalog)).append('.');
         }
         if (!Strings.isNullOrEmpty(schema)) {
-            tableName.append(schema).append('.');
+            tableName.append(validatePlainName(schema, "schema")).append('.');
         }
-        tableName.append(table);
+        tableName.append(validatePlainName(table, "table"));
         return String.format(" FROM %s ", tableName);
     }
 
@@ -93,10 +93,19 @@ public class Db2As400QueryStringBuilder extends JdbcSplitQueryBuilder
      */
     private static String validatePartitionValue(String partitionValue)
     {
-        if (partitionValue == null || !PLAIN_PARTITION_VALUE.matcher(partitionValue).matches()) {
-            throw new AthenaConnectorException("Invalid partition value in split: expected a plain partition name",
+        return validatePlainName(partitionValue, "partition value");
+    }
+
+    /**
+     * Schema and table names are written into the FROM clause unquoted (quoting would make name resolution case-sensitive),
+     * so only plain names are accepted and anything else is rejected before any SQL is built.
+     */
+    private static String validatePlainName(String name, String what)
+    {
+        if (name == null || !PLAIN_NAME.matcher(name).matches()) {
+            throw new AthenaConnectorException("Invalid " + what + ": expected a plain name",
                     ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
         }
-        return partitionValue;
+        return name;
     }
 }
