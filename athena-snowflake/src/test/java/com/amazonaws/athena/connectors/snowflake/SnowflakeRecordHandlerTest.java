@@ -946,11 +946,132 @@ public class SnowflakeRecordHandlerTest
         }
     }
 
+    private static final Schema PARQUET_SCHEMA = new Schema(ImmutableList.of(
+        Field.nullable("ID", new org.apache.arrow.vector.types.pojo.ArrowType.Int(64, true)),
+        Field.nullable("NAME", org.apache.arrow.vector.types.pojo.ArrowType.Utf8.INSTANCE)));
+
+    /** Writes ID/NAME rows (1,a) (2,b) (3,null) to a local Parquet file and returns its file:// URI. */
+    private static String writeLocalParquet() throws Exception
+    {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("sf-export-parquet");
+        dir.toFile().deleteOnExit();
+        java.io.ByteArrayOutputStream ipc = new java.io.ByteArrayOutputStream();
+        try (BufferAllocator writeAllocator = new RootAllocator();
+                VectorSchemaRoot root = VectorSchemaRoot.create(PARQUET_SCHEMA, writeAllocator)) {
+            BigIntVector id = (BigIntVector) root.getVector("ID");
+            VarCharVector name = (VarCharVector) root.getVector("NAME");
+            id.allocateNew(3);
+            name.allocateNew(3);
+            id.set(0, 1L);
+            id.set(1, 2L);
+            id.set(2, 3L);
+            name.set(0, new Text("a"));
+            name.set(1, new Text("b"));
+            name.setNull(2);
+            root.setRowCount(3);
+            try (org.apache.arrow.vector.ipc.ArrowStreamWriter writer = new org.apache.arrow.vector.ipc.ArrowStreamWriter(root, null, ipc)) {
+                writer.start();
+                writer.writeBatch();
+                writer.end();
+            }
+        }
+        // Not closed: the dataset writer's exported C stream holds a few bytes until the native side releases them,
+        // which would fail the allocator's leak check. This allocator only backs the test fixture.
+        BufferAllocator datasetAllocator = new RootAllocator();
+        try (ArrowReader reader = new org.apache.arrow.vector.ipc.ArrowStreamReader(new ByteArrayInputStream(ipc.toByteArray()), datasetAllocator)) {
+            org.apache.arrow.dataset.file.DatasetFileWriter.write(datasetAllocator, reader,
+                org.apache.arrow.dataset.file.FileFormat.PARQUET, dir.toUri().toString());
+        }
+        java.io.File[] files = dir.toFile().listFiles(java.io.File::isFile);
+        assertNotNull(files);
+        assertEquals(1, files.length);
+        files[0].deleteOnExit();
+        return files[0].toURI().toString();
+    }
+
+    /** constructArrowReader reads a real Parquet file, and closing the reader releases its native resources. */
     @Test
-    public void testConstructArrowReaderWithProjection() {
-        // Skip this test as it requires complex S3 mocking for parquet file operations
-        // This test would need proper S3 HeadObject and GetObject mocking which is beyond basic unit testing
-        org.junit.Assume.assumeTrue("Arrow reader test skipped due to S3 mocking complexity", false);
+    public void testConstructArrowReaderReadsLocalParquet() throws Exception
+    {
+        String uri = writeLocalParquet();
+        long rows = 0;
+        try (ArrowReader reader = handler.constructArrowReader(uri, PARQUET_SCHEMA)) {
+            while (reader.loadNextBatch()) {
+                VectorSchemaRoot root = reader.getVectorSchemaRoot();
+                assertEquals(PARQUET_SCHEMA.getFields().size(), root.getSchema().getFields().size());
+                rows += root.getRowCount();
+            }
+            assertTrue(reader.bytesRead() >= 0);
+        }
+        assertEquals(3, rows);
+    }
+
+    /** A Parquet URI that cannot be opened fails and releases whatever was already allocated. */
+    @Test(expected = RuntimeException.class)
+    public void testConstructArrowReaderMissingFileThrows() throws Exception
+    {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("sf-export-missing");
+        dir.toFile().deleteOnExit();
+        handler.constructArrowReader(dir.resolve("missing.parquet").toUri().toString(), PARQUET_SCHEMA);
+    }
+
+    /**
+     * Export-schema passthrough with S3 export enabled: the split's exported Parquet is re-spilled as Arrow in the
+     * SDK spill format, the schema comes from the Parquet file, and the sidecar is written before the data.
+     */
+    @Test
+    public void testExportSchemaS3ExportRespillsParquetAndWritesSidecar() throws Exception
+    {
+        ArrowReader parquetReader = handler.constructArrowReader(writeLocalParquet(), PARQUET_SCHEMA);
+        SnowflakeRecordHandler handlerSpy = Mockito.spy(handler);
+        doReturn(parquetReader).when(handlerSpy).constructArrowReader(any(), any());
+
+        S3SpillLocation splitLoc = S3SpillLocation.newBuilder()
+            .withBucket("bucket").withPrefix("prefix").withSplitId("split").withQueryId("query").withIsDirectory(true).build();
+        com.amazonaws.athena.connector.lambda.security.EncryptionKey key = keyFactory.create();
+        Split split = Split.newBuilder(splitLoc, key)
+            .add(SNOWFLAKE_SPLIT_QUERY_ID, "query_id")
+            .add(SNOWFLAKE_SPLIT_EXPORT_BUCKET, "export_bucket")
+            .add(SNOWFLAKE_SPLIT_OBJECT_KEY, "export/data_0.parquet")
+            .build();
+        Map<String, String> qptArgs = new HashMap<>();
+        qptArgs.put(com.amazonaws.athena.connectors.jdbc.manager.JdbcRecordHandler.EXPORT_SCHEMA, "true");
+        qptArgs.put(com.amazonaws.athena.connectors.jdbc.qpt.JdbcQueryPassthrough.QUERY, "SELECT ID, NAME FROM t");
+        ReadRecordsRequest request = new ReadRecordsRequest(
+            identity, DEFAULT_CATALOG, QUERY_ID, TABLE_NAME,
+            SchemaBuilder.newBuilder().addStringField("unused").build(), split,
+            new Constraints(Collections.emptyMap(), Collections.emptyList(), Collections.emptyList(), DEFAULT_NO_LIMIT, qptArgs, null),
+            100_000_000_000L, 100_000_000_000L);
+
+        RecordResponse response;
+        List<Object> inspectedUris = new ArrayList<>();
+        try (MockedStatic<SnowflakeConstants> snowflakeConstantsMockedStatic = mockStatic(SnowflakeConstants.class);
+                org.mockito.MockedConstruction<org.apache.arrow.dataset.file.FileSystemDatasetFactory> factories =
+                    Mockito.mockConstruction(org.apache.arrow.dataset.file.FileSystemDatasetFactory.class, (factory, context) -> {
+                        inspectedUris.add(context.arguments().get(3));
+                        when(factory.inspect()).thenReturn(PARQUET_SCHEMA);
+                    })) {
+            snowflakeConstantsMockedStatic.when(() -> SnowflakeConstants.isS3ExportEnabled(any())).thenReturn(true);
+            response = handlerSpy.doReadRecords(allocator, request);
+        }
+        assertEquals(Collections.singletonList("s3://export_bucket/export/data_0.parquet"), inspectedUris);
+
+        RemoteReadRecordsResponse remote = (RemoteReadRecordsResponse) response;
+        assertEquals(PARQUET_SCHEMA, remote.getSchema());
+        assertEquals(1, remote.getRemoteBlocks().size());
+        org.mockito.ArgumentCaptor<PutObjectRequest> puts = org.mockito.ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(amazonS3, times(2)).putObject(puts.capture(), any(RequestBody.class));
+        assertEquals(splitLoc.getKey() + ".schema", puts.getAllValues().get(0).key());
+        assertEquals(splitLoc.getKey() + ".0", puts.getAllValues().get(1).key());
+
+        synchronized (mockS3Storage) {
+            mockS3Storage.remove(0);
+        }
+        try (Block block = spillReader.read((S3SpillLocation) remote.getRemoteBlocks().get(0), key, PARQUET_SCHEMA)) {
+            assertEquals(3, block.getRowCount());
+            assertEquals("[ID : 1], [NAME : a]", BlockUtils.rowToString(block, 0));
+            assertEquals("[ID : 3], [NAME : null]", BlockUtils.rowToString(block, 2));
+        }
     }
 
     private void fail(String message) {
