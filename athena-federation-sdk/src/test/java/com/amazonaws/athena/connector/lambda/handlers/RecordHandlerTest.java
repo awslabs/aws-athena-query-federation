@@ -37,6 +37,7 @@ import com.amazonaws.athena.connector.lambda.domain.spill.S3SpillLocation;
 import com.amazonaws.athena.connector.lambda.domain.spill.SpillLocation;
 import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.metadata.GetDataSourceCapabilitiesRequest;
+import com.amazonaws.athena.connector.lambda.metadata.optimizations.querypassthrough.QueryPassthroughSignature;
 import com.amazonaws.athena.connector.lambda.records.ReadRecordsRequest;
 import com.amazonaws.athena.connector.lambda.records.RecordResponse;
 import com.amazonaws.athena.connector.lambda.records.RemoteReadRecordsResponse;
@@ -57,6 +58,7 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import software.amazon.awssdk.services.athena.AthenaClient;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
 
@@ -69,8 +71,10 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.amazonaws.athena.connector.lambda.domain.predicate.Constraints.DEFAULT_NO_LIMIT;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -88,12 +92,14 @@ public class RecordHandlerTest
     private final EncryptionKeyFactory keyFactory = new LocalKeyFactory();
     @Mock
     private S3Client mockS3;
+    private Map<String, String> configOptions;
+    private final AtomicInteger readWithConstraintCalls = new AtomicInteger();
 
     @Before
     public void setUp()
     {
         blockAllocator = new BlockAllocatorImpl();
-        Map<String, String> configOptions = new HashMap<>();
+        configOptions = new HashMap<>();
         String bucket = "bucket";
         configOptions.put("spill_bucket", bucket);
         String prefix = "prefix";
@@ -104,7 +110,7 @@ public class RecordHandlerTest
             @Override
             protected void readWithConstraint(BlockSpiller spiller, ReadRecordsRequest recordsRequest, QueryStatusChecker queryStatusChecker)
             {
-                // no-op
+                readWithConstraintCalls.incrementAndGet();
             }
         };
     }
@@ -193,6 +199,106 @@ public class RecordHandlerTest
                 }
             }
         }
+    }
+
+    @Test
+    public void doReadRecords_queryPassthroughDisabled_rejectsBeforeRead()
+            throws Exception
+    {
+        configOptions.put(QueryPassthroughSignature.ENABLE_QUERY_PASSTHROUGH, "false");
+
+        try {
+            recordHandler.doReadRecords(blockAllocator, newReadRecordsRequest(Map.of("schemaFunctionName", "SYSTEM.QUERY", "QUERY", "anything")));
+            fail("Expected AthenaConnectorException when query passthrough is disabled");
+        }
+        catch (AthenaConnectorException e) {
+            assertTrue(e.getMessage().contains(QueryPassthroughSignature.ENABLE_QUERY_PASSTHROUGH));
+            assertEquals(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString(), e.getErrorDetails().errorCode());
+        }
+        assertEquals(0, readWithConstraintCalls.get());
+    }
+
+    @Test
+    public void doReadRecords_queryPassthroughDisabled_allowsNonPassthroughRead()
+            throws Exception
+    {
+        configOptions.put(QueryPassthroughSignature.ENABLE_QUERY_PASSTHROUGH, "false");
+
+        try (RecordResponse response = recordHandler.doReadRecords(blockAllocator, newReadRecordsRequest(Collections.emptyMap()))) {
+            assertNotNull(response);
+        }
+        assertEquals(1, readWithConstraintCalls.get());
+    }
+
+    @Test
+    public void doReadRecords_queryPassthroughEnabledOrUnset_allowsPassthroughRead()
+            throws Exception
+    {
+        Map<String, String> qptArguments = Map.of("schemaFunctionName", "SYSTEM.QUERY", "QUERY", "anything");
+
+        // Unset uses the SDK default (enabled)
+        try (RecordResponse response = recordHandler.doReadRecords(blockAllocator, newReadRecordsRequest(qptArguments))) {
+            assertNotNull(response);
+        }
+
+        configOptions.put(QueryPassthroughSignature.ENABLE_QUERY_PASSTHROUGH, "TRUE");
+        try (RecordResponse response = recordHandler.doReadRecords(blockAllocator, newReadRecordsRequest(qptArguments))) {
+            assertNotNull(response);
+        }
+        assertEquals(2, readWithConstraintCalls.get());
+    }
+
+    @Test
+    public void doReadRecords_queryPassthroughDisabled_usesConnectorConfigOptions()
+            throws Exception
+    {
+        configOptions.put(QueryPassthroughSignature.ENABLE_QUERY_PASSTHROUGH, "false");
+        FederatedIdentity requestIdentity = new FederatedIdentity("arn", "account", Collections.emptyMap(), Collections.emptyList(),
+                Map.of(QueryPassthroughSignature.ENABLE_QUERY_PASSTHROUGH, "true"));
+        ReadRecordsRequest request = new ReadRecordsRequest(requestIdentity,
+                CATALOG,
+                QUERY_ID,
+                new TableName("testSchema", "testTable"),
+                SchemaBuilder.newBuilder().build(),
+                newSplit(),
+                new Constraints(Collections.emptyMap(), Collections.emptyList(), Collections.emptyList(), DEFAULT_NO_LIMIT,
+                        Map.of("schemaFunctionName", "SYSTEM.QUERY", "QUERY", "anything"), null),
+                1_500_000L,
+                0);
+
+        try {
+            recordHandler.doReadRecords(blockAllocator, request);
+            fail("Expected AthenaConnectorException when query passthrough is disabled");
+        }
+        catch (AthenaConnectorException e) {
+            assertEquals(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString(), e.getErrorDetails().errorCode());
+        }
+        assertEquals(0, readWithConstraintCalls.get());
+    }
+
+    private ReadRecordsRequest newReadRecordsRequest(Map<String, String> queryPassthroughArguments)
+    {
+        return new ReadRecordsRequest(identity,
+                CATALOG,
+                QUERY_ID,
+                new TableName("testSchema", "testTable"),
+                SchemaBuilder.newBuilder().build(),
+                newSplit(),
+                new Constraints(Collections.emptyMap(), Collections.emptyList(), Collections.emptyList(), DEFAULT_NO_LIMIT, queryPassthroughArguments, null),
+                1_500_000L,
+                0);
+    }
+
+    private Split newSplit()
+    {
+        return Split.newBuilder(S3SpillLocation.newBuilder()
+                                .withBucket(UUID.randomUUID().toString())
+                                .withSplitId(UUID.randomUUID().toString())
+                                .withQueryId(UUID.randomUUID().toString())
+                                .withIsDirectory(true)
+                                .build(),
+                        keyFactory.create())
+                .build();
     }
 
     @Test
