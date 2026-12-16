@@ -193,6 +193,30 @@ public class CompositeHandler
     }
 
     /**
+     * Walks the cause chain of {@code throwable} and returns the first cause that is an instance of {@code type}.
+     * Returns {@code null} if no matching cause is found. Self-referential cause loops are terminated safely.
+     *
+     * @param throwable the throwable whose cause chain to search
+     * @param type the type of cause to find
+     * @param <T> the expected throwable type
+     * @return the first matching cause, or {@code null} if none is found
+     */
+    public static <T extends Throwable> T findCause(Throwable throwable, Class<T> type)
+    {
+        Throwable current = throwable;
+        while (current != null) {
+            if (type.isInstance(current)) {
+                return type.cast(current);
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+            current = current.getCause();
+        }
+        return null;
+    }
+
+    /**
      * Maps HTTP error codes to appropriate FederationSourceErrorCode.
      *
      * @param errorCode HTTP status code

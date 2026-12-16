@@ -64,7 +64,7 @@ public class PostGreSqlCompositeHandler
         if (e instanceof AthenaConnectorException) {
             return e;
         }
-        SQLException sqlException = findCause(e, SQLException.class);
+        SQLException sqlException = CompositeHandler.findCause(e, SQLException.class);
         if (sqlException == null) {
             return e;
         }
@@ -78,10 +78,10 @@ public class PostGreSqlCompositeHandler
 
     private static FederationSourceErrorCode getErrorCode(SQLException e)
     {
-        if (findCause(e, UnknownHostException.class) != null) {
+        if (CompositeHandler.findCause(e, UnknownHostException.class) != null) {
             return FederationSourceErrorCode.INVALID_INPUT_EXCEPTION;
         }
-        if (findCause(e, SocketTimeoutException.class) != null) {
+        if (CompositeHandler.findCause(e, SocketTimeoutException.class) != null) {
             return FederationSourceErrorCode.OPERATION_TIMEOUT_EXCEPTION;
         }
 
@@ -119,20 +119,5 @@ public class PostGreSqlCompositeHandler
         default:
             return FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION;
     }
-    }
-
-    private static <T extends Throwable> T findCause(Throwable throwable, Class<T> type)
-    {
-        Throwable current = throwable;
-        while (current != null) {
-            if (type.isInstance(current)) {
-                return type.cast(current);
-            }
-            if (current.getCause() == current) {
-                break;
-            }
-            current = current.getCause();
-        }
-        return null;
     }
 }

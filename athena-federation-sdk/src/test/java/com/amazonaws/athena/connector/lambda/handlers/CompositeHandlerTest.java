@@ -71,6 +71,7 @@ import org.junit.runners.Parameterized;
 import org.junit.runners.Parameterized.Parameters;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Collections;
@@ -82,6 +83,8 @@ import java.util.UUID;
 import static com.amazonaws.athena.connector.lambda.domain.predicate.Constraints.DEFAULT_NO_LIMIT;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -358,6 +361,39 @@ public class CompositeHandlerTest {
         Exception result = compositeHandler.handleException(runtimeException);
 
         assertEquals(runtimeException, result);
+    }
+
+    /**
+     * Nested so {@link Enclosed} discovers these tests. Outer-class {@code @Test} methods are not run.
+     */
+    public static class FindCauseTest
+    {
+        @Test
+        public void testFindCause_returnsMatchingCauseInChain()
+        {
+            IOException root = new IOException("root");
+            RuntimeException wrapped = new RuntimeException(new IllegalStateException(root));
+
+            assertSame(root, CompositeHandler.findCause(wrapped, IOException.class));
+            assertSame(wrapped, CompositeHandler.findCause(wrapped, RuntimeException.class));
+            assertNull(CompositeHandler.findCause(wrapped, java.sql.SQLException.class));
+            assertNull(CompositeHandler.findCause(null, IOException.class));
+        }
+
+        @Test
+        public void testFindCause_terminatesSelfCauseLoop()
+        {
+            Exception selfCause = new Exception("loop") {
+                @Override
+                public synchronized Throwable getCause()
+                {
+                    return this;
+                }
+            };
+
+            assertSame(selfCause, CompositeHandler.findCause(selfCause, Exception.class));
+            assertNull(CompositeHandler.findCause(selfCause, IOException.class));
+        }
     }
 
     /**

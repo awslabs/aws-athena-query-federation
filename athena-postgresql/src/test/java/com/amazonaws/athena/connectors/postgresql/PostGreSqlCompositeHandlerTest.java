@@ -31,6 +31,9 @@ import java.sql.SQLException;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class PostGreSqlCompositeHandlerTest
 {
@@ -140,6 +143,28 @@ public class PostGreSqlCompositeHandlerTest
     {
         IllegalStateException original = new IllegalStateException("not from the database");
         assertSame(original, PostGreSqlCompositeHandler.handlePostGreSqlException(original));
+    }
+
+    @Test
+    public void handleException_withNullSqlMessage_usesExceptionClassName()
+    {
+        SQLException sqlException = new SQLException(null, "42501");
+        Exception result = PostGreSqlCompositeHandler.handlePostGreSqlException(sqlException);
+
+        assertTrue(result instanceof AthenaConnectorException);
+        assertEquals(FederationSourceErrorCode.ACCESS_DENIED_EXCEPTION.toString(), errorCodeOf(result));
+        assertTrue(result.getMessage().startsWith("SQLException"));
+    }
+
+    @Test
+    public void handleException_instanceMethod_mapsSqlException()
+    {
+        PostGreSqlCompositeHandler handler = mock(PostGreSqlCompositeHandler.class);
+        when(handler.handleException(any(Exception.class))).thenCallRealMethod();
+
+        Exception result = handler.handleException(new SQLException("permission denied", "42501"));
+
+        assertEquals(FederationSourceErrorCode.ACCESS_DENIED_EXCEPTION.toString(), errorCodeOf(result));
     }
 
     private static void assertErrorCode(String sqlState, FederationSourceErrorCode expected)
