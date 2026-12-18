@@ -81,6 +81,7 @@ public class DocDBRecordHandler
 
     // This needs to be turned on if the user is using a Glue table and their docdb tables contain cased column names
     private static final String DISABLE_PROJECTION_AND_CASING_ENV = "disable_projection_and_casing";
+    private static final String TRANSLATE_OBJECT_ID_ENV = "translate_object_id";
 
     private final DocDBConnectionFactory connectionFactory;
 
@@ -165,14 +166,15 @@ public class DocDBRecordHandler
             final MongoCollection<Document> table = db.getCollection(tableName);
 
             final Map<String, List<ColumnPredicate>> columnPredicateMap = QueryUtils.buildFilterPredicatesFromPlan(plan);
+            final boolean translateObjectId = !"false".equalsIgnoreCase(configOptions.get(TRANSLATE_OBJECT_ID_ENV));
             final Document query;
             if (plan != null) {
                 //Found Substrait-based predicated; making query from the plan
-                query = QueryUtils.makeEnhancedQueryFromPlan(plan);
+                query = QueryUtils.makeEnhancedQueryFromPlan(plan, translateObjectId);
             }
             else {
                 //otherwise; make query from Constraint
-                query = QueryUtils.makeQuery(recordsRequest.getSchema(), recordsRequest.getConstraints().getSummary());
+                query = QueryUtils.makeQuery(recordsRequest.getSchema(), recordsRequest.getConstraints().getSummary(), translateObjectId);
             }
 
             final boolean disableProjectionAndCasing = getDisableProjectionAndCasing();
