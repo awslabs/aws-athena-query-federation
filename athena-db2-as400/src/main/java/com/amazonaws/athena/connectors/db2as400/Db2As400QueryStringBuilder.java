@@ -20,17 +20,23 @@
 package com.amazonaws.athena.connectors.db2as400;
 
 import com.amazonaws.athena.connector.lambda.domain.Split;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connectors.jdbc.manager.JdbcSplitQueryBuilder;
 import com.google.common.base.Strings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Pattern;
 
 public class Db2As400QueryStringBuilder extends JdbcSplitQueryBuilder
 {
     private static final Logger LOGGER = LoggerFactory.getLogger(Db2As400QueryStringBuilder.class);
+    // Plain (undelimited) Db2 for i names: letters, digits, underscore, $, #, @. Excludes quotes, spaces, parentheses and operators.
+    private static final Pattern PLAIN_NAME = Pattern.compile("[A-Za-z0-9_$#@]{1,128}");
     public Db2As400QueryStringBuilder(String quoteCharacters)
     {
         super(quoteCharacters);
@@ -54,9 +60,9 @@ public class Db2As400QueryStringBuilder extends JdbcSplitQueryBuilder
             tableName.append(quote(catalog)).append('.');
         }
         if (!Strings.isNullOrEmpty(schema)) {
-            tableName.append(schema).append('.');
+            tableName.append(validatePlainName(schema, "schema")).append('.');
         }
-        tableName.append(table);
+        tableName.append(validatePlainName(table, "table"));
         return String.format(" FROM %s ", tableName);
     }
 
@@ -73,11 +79,33 @@ public class Db2As400QueryStringBuilder extends JdbcSplitQueryBuilder
         if (column != null) {
             LOGGER.debug("Fetching data using Partition");
             //example query: select * from EMP_TABLE WHERE DATAPARTITIONNUM("EMP_NO") = 0
-            return Collections.singletonList(" DATAPARTITIONNUM(" + quote(column) + ") = " + split.getProperty(Db2As400MetadataHandler.PARTITION_NUMBER));
+            return Collections.singletonList(" DATAPARTITIONNUM(" + quote(column) + ") = " + validatePartitionValue(split.getProperty(Db2As400MetadataHandler.PARTITION_NUMBER)));
         }
         else {
             LOGGER.debug("Fetching data without Partition");
         }
         return Collections.emptyList();
+    }
+
+    /**
+     * The partition value is written into the SQL text unquoted. On IBM i it is a partition name, not an integer, so
+     * only plain names are accepted and anything else is rejected, which keeps the emitted SQL unchanged for valid names.
+     */
+    private static String validatePartitionValue(String partitionValue)
+    {
+        return validatePlainName(partitionValue, "partition value");
+    }
+
+    /**
+     * Schema and table names are written into the FROM clause unquoted (quoting would make name resolution case-sensitive),
+     * so only plain names are accepted and anything else is rejected before any SQL is built.
+     */
+    private static String validatePlainName(String name, String what)
+    {
+        if (name == null || !PLAIN_NAME.matcher(name).matches()) {
+            throw new AthenaConnectorException("Invalid " + what + ": expected a plain name",
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
+        }
+        return name;
     }
 }
