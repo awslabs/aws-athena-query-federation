@@ -20,6 +20,7 @@
 package com.amazonaws.athena.connectors.snowflake;
 
 import com.amazonaws.athena.connector.lambda.domain.Split;
+import com.amazonaws.athena.connector.lambda.domain.TableName;
 import com.amazonaws.athena.connector.lambda.domain.predicate.Constraints;
 import com.amazonaws.athena.connectors.jdbc.manager.FederationExpressionParser;
 import com.amazonaws.athena.connectors.jdbc.manager.JdbcSplitQueryBuilder;
@@ -162,10 +163,15 @@ public class SnowflakeQueryStringBuilder
     }
 
     @Override
-    public String quote(String name)
+    protected String quote(String name)
     {
         name = name.replace(DOUBLE_QUOTE_CHAR, DOUBLE_QUOTE_CHAR + DOUBLE_QUOTE_CHAR);
         return DOUBLE_QUOTE_CHAR + name + DOUBLE_QUOTE_CHAR;
+    }
+
+    protected String qualifiedTableName(TableName tableName)
+    {
+        return quote(tableName.getSchemaName()) + "." + quote(tableName.getTableName());
     }
 
     protected String singleQuote(String name)

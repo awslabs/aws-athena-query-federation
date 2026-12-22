@@ -303,6 +303,32 @@ public class SnowflakeMetadataHandlerTest
     @Test
     public void getPartitions_whenTableHasUniquePrimaryKey_quotesSchemaTableAndPrimaryKeyInMetadataSql() throws Exception
     {
+        assertGetPartitionsMetadataSqlQuoting(
+                "schema1",
+                "table1",
+                "ID",
+                "SHOW PRIMARY KEYS IN \"schema1\".\"table1\"",
+                "SELECT \"ID\", count(*) as COUNTS FROM \"schema1\".\"table1\" GROUP BY \"ID\" ORDER BY COUNTS DESC LIMIT 1");
+    }
+
+    @Test
+    public void getPartitions_whenIdentifiersContainDoubleQuotes_doublesEmbeddedQuotesInMetadataSql() throws Exception
+    {
+        assertGetPartitionsMetadataSqlQuoting(
+                "sch\"ema",
+                "ta\"ble",
+                "I\"D",
+                "SHOW PRIMARY KEYS IN \"sch\"\"ema\".\"ta\"\"ble\"",
+                "SELECT \"I\"\"D\", count(*) as COUNTS FROM \"sch\"\"ema\".\"ta\"\"ble\" GROUP BY \"I\"\"D\" ORDER BY COUNTS DESC LIMIT 1");
+    }
+
+    private void assertGetPartitionsMetadataSqlQuoting(
+            String schemaName,
+            String tableName,
+            String primaryKeyColumn,
+            String expectedShowPrimaryKeysSql,
+            String expectedUniquenessSql) throws Exception
+    {
         Schema tableSchema = SchemaBuilder.newBuilder()
                 .addIntField("id")
                 .addStringField(BLOCK_PARTITION_COLUMN_NAME)
@@ -328,7 +354,7 @@ public class SnowflakeMetadataHandlerTest
         ResultSet primaryKeyResultSet = mockResultSet(
                 new String[] {"column_name"},
                 new int[] {Types.VARCHAR},
-                new Object[][] {{"ID"}},
+                new Object[][] {{primaryKeyColumn}},
                 new AtomicInteger(-1));
         PreparedStatement primaryKeyStmt = mock(PreparedStatement.class);
         when(primaryKeyStmt.executeQuery()).thenReturn(primaryKeyResultSet);
@@ -347,7 +373,7 @@ public class SnowflakeMetadataHandlerTest
         when(connection.prepareStatement(contains("COUNTS"))).thenReturn(uniquenessStmt);
 
         GetTableLayoutRequest req = new GetTableLayoutRequest(this.federatedIdentity, "queryId", "default",
-                new TableName("schema1", "table1"),
+                new TableName(schemaName, tableName),
                 new Constraints(Collections.emptyMap(), Collections.emptyList(), Collections.emptyList(), DEFAULT_NO_LIMIT, Map.of(), null),
                 tableSchema,
                 Collections.singleton(BLOCK_PARTITION_COLUMN_NAME));
@@ -355,8 +381,8 @@ public class SnowflakeMetadataHandlerTest
         GetTableLayoutResponse res = snowflakeMetadataHandler.doGetTableLayout(allocator, req);
 
         assertTrue(res.getPartitions().getRowCount() > 0);
-        verify(connection).prepareStatement("SHOW PRIMARY KEYS IN \"schema1\".\"table1\"");
-        verify(connection).prepareStatement("SELECT \"ID\", count(*) as COUNTS FROM \"schema1\".\"table1\" GROUP BY \"ID\" ORDER BY COUNTS DESC LIMIT 1");
+        verify(connection).prepareStatement(expectedShowPrimaryKeysSql);
+        verify(connection).prepareStatement(expectedUniquenessSql);
     }
 
     @Test

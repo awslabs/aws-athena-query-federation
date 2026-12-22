@@ -98,6 +98,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -650,7 +651,7 @@ public class SnowflakeMetadataHandler extends JdbcMetadataHandler
     {
         LOGGER.debug("getPrimaryKey tableName: " + tableName);
         List<String> primaryKeys = new ArrayList<String>();
-        try (PreparedStatement preparedStatement = connection.prepareStatement(SHOW_PRIMARY_KEYS_QUERY + qualifiedTableName(tableName));
+        try (PreparedStatement preparedStatement = connection.prepareStatement(SHOW_PRIMARY_KEYS_QUERY + snowflakeQueryStringBuilder.qualifiedTableName(tableName));
              ResultSet rs = preparedStatement.executeQuery()) {
             while (rs.next()) {
                 // Concatenate multiple primary keys if they exist
@@ -658,7 +659,10 @@ public class SnowflakeMetadataHandler extends JdbcMetadataHandler
             }
         }
 
-        String primaryKeyString = primaryKeys.stream().map(s -> snowflakeQueryStringBuilder.quote(s)).collect(Collectors.joining(","));
+        String primaryKeyString = primaryKeys.stream()
+                .filter(Objects::nonNull)
+                .map(snowflakeQueryStringBuilder::quote)
+                .collect(Collectors.joining(","));
         if (!Strings.isNullOrEmpty(primaryKeyString) && hasUniquePrimaryKey(tableName, primaryKeyString, connection)) {
             return Optional.of(primaryKeyString);
         }
@@ -671,7 +675,7 @@ public class SnowflakeMetadataHandler extends JdbcMetadataHandler
      */
     private boolean hasUniquePrimaryKey(TableName tableName, String primaryKey, Connection connection) throws Exception
     {
-        try (PreparedStatement preparedStatement = connection.prepareStatement("SELECT " + primaryKey +  ", count(*) as COUNTS FROM " + qualifiedTableName(tableName) + " GROUP BY " + primaryKey + " ORDER BY COUNTS DESC LIMIT 1")) {
+        try (PreparedStatement preparedStatement = connection.prepareStatement("SELECT " + primaryKey +  ", count(*) as COUNTS FROM " + snowflakeQueryStringBuilder.qualifiedTableName(tableName) + " GROUP BY " + primaryKey + " ORDER BY COUNTS DESC LIMIT 1")) {
             preparedStatement.setQueryTimeout(UNIQUENESS_CHECK_TIMEOUT_SECONDS);
             try (ResultSet rs = preparedStatement.executeQuery()) {
                 if (rs.next()) {
@@ -816,12 +820,5 @@ public class SnowflakeMetadataHandler extends JdbcMetadataHandler
                     request.getConstraints());
         }
         return generatedSql;
-    }
-
-    private String qualifiedTableName(TableName tableName)
-    {
-        return snowflakeQueryStringBuilder.quote(tableName.getSchemaName())
-                + "."
-                + snowflakeQueryStringBuilder.quote(tableName.getTableName());
     }
 }
