@@ -182,6 +182,10 @@ public class NeptuneMetadataHandler extends GlueMetadataHandler
     {
         logger.info("doListTables: enter - " + request);
 
+        if (glueDBName != null && !glueDBName.equalsIgnoreCase(request.getSchemaName())) {
+            throw databaseNotFound(request.getSchemaName());
+        }
+
         List<TableName> tables = new ArrayList<>();
         GetTablesRequest getTablesRequest = GetTablesRequest.builder()
                 .databaseName(request.getSchemaName())
@@ -215,6 +219,9 @@ public class NeptuneMetadataHandler extends GlueMetadataHandler
     public GetTableResponse doGetTable(BlockAllocator blockAllocator, GetTableRequest request) throws Exception
     {
         logger.info("doGetTable: enter - " + request.getTableName());
+        if (glueDBName != null && !glueDBName.equalsIgnoreCase(request.getTableName().getSchemaName())) {
+            throw databaseNotFound(request.getTableName().getSchemaName());
+        }
         Schema tableSchema = null;
         try {
             if (glue != null) {
@@ -272,6 +279,12 @@ public class NeptuneMetadataHandler extends GlueMetadataHandler
         // Since our connector does not support parallel reads we return a fixed split.
         return new GetSplitsResponse(request.getCatalogName(),
                 Split.newBuilder(spillLocation, makeEncryptionKey()).build());
+    }
+
+    private static AthenaConnectorException databaseNotFound(String databaseName)
+    {
+        return new AthenaConnectorException("Database not found: " + databaseName,
+                ErrorDetails.builder().errorCode(FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION.toString()).build());
     }
 
     @Override

@@ -23,6 +23,7 @@ import com.amazonaws.athena.connector.lambda.QueryStatusChecker;
 import com.amazonaws.athena.connector.lambda.data.Block;
 import com.amazonaws.athena.connector.lambda.data.BlockSpiller;
 import com.amazonaws.athena.connector.lambda.data.writers.GeneratedRowWriter;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.records.ReadRecordsRequest;
 import com.amazonaws.athena.connectors.neptune.Constants;
 import com.amazonaws.athena.connectors.neptune.NeptuneConnection;
@@ -30,9 +31,12 @@ import com.amazonaws.athena.connectors.neptune.qpt.NeptuneSparqlQueryPassthrough
 import org.apache.arrow.vector.types.pojo.Field;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * This class is part of an tutorial that will walk you through how to build a
@@ -60,6 +64,7 @@ public class RDFHandler
 
     private final NeptuneSparqlConnection neptuneConnection;
     private final NeptuneSparqlQueryPassthrough queryPassthrough = new NeptuneSparqlQueryPassthrough();
+    private static final Pattern CLASS_MODE_COLUMN_NAME = Pattern.compile("[\\p{L}\\p{N}_]+");
 
     // @VisibleForTesting
     public RDFHandler(NeptuneConnection neptuneConnection) throws Exception
@@ -144,6 +149,12 @@ public class RDFHandler
                 }
                 if (subject == null) {
                     throw new RuntimeException("Mandatory:subject when querymode=class");
+                }
+                for (Field prop : recordsRequest.getSchema().getFields()) {
+                    if (!CLASS_MODE_COLUMN_NAME.matcher(prop.getName()).matches()) {
+                        throw new AthenaConnectorException("Invalid column name: " + prop.getName(),
+                                ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
+                    }
                 }
                 sparql.append("\nselect ");
                 for (Field prop : recordsRequest.getSchema().getFields()) {
