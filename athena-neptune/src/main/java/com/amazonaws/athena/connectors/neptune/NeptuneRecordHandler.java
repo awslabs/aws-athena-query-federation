@@ -21,17 +21,29 @@ package com.amazonaws.athena.connectors.neptune;
 
 import com.amazonaws.athena.connector.lambda.QueryStatusChecker;
 import com.amazonaws.athena.connector.lambda.data.BlockSpiller;
+import com.amazonaws.athena.connector.lambda.domain.TableName;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.handlers.RecordHandler;
 import com.amazonaws.athena.connector.lambda.records.ReadRecordsRequest;
 import com.amazonaws.athena.connectors.neptune.Enums.GraphType;
 import com.amazonaws.athena.connectors.neptune.propertygraph.PropertyGraphHandler;
 import com.amazonaws.athena.connectors.neptune.rdf.RDFHandler;
 import org.apache.arrow.util.VisibleForTesting;
+import org.apache.arrow.vector.types.pojo.Schema;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.athena.AthenaClient;
+import software.amazon.awssdk.services.glue.GlueClient;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
+import software.amazon.awssdk.services.glue.model.GetTableRequest;
+import software.amazon.awssdk.services.glue.model.Table;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
+
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * This class is part of an tutorial that will walk you through how to build a
@@ -55,17 +67,19 @@ public class NeptuneRecordHandler extends RecordHandler
      * used to aid in debugging. Athena will use this name in conjunction with your
      * catalog id to correlate relevant query errors.
      */
-    
+
     private NeptuneConnection neptuneConnection = null;
     private java.util.Map<String, String> configOptions = null;
+    private final GlueClient glue;
 
-    public NeptuneRecordHandler(java.util.Map<String, String> configOptions) 
+    public NeptuneRecordHandler(java.util.Map<String, String> configOptions)
     {
         this(
             S3Client.create(),
             SecretsManagerClient.create(),
             AthenaClient.create(),
             NeptuneConnection.createConnection(configOptions),
+            GlueClient.create(),
             configOptions);
     }
 
@@ -75,10 +89,12 @@ public class NeptuneRecordHandler extends RecordHandler
         SecretsManagerClient secretsManager,
         AthenaClient amazonAthena,
         NeptuneConnection neptuneConnection,
+        GlueClient glue,
         java.util.Map<String, String> configOptions)
     {
         super(amazonS3, secretsManager, amazonAthena, Constants.SOURCE_TYPE, configOptions);
         this.neptuneConnection = neptuneConnection;
+        this.glue = glue;
         this.configOptions = configOptions;
     }
 
@@ -102,10 +118,13 @@ public class NeptuneRecordHandler extends RecordHandler
      *       performance.
      */
     @Override
-    protected void readWithConstraint(final BlockSpiller spiller, final ReadRecordsRequest recordsRequest, 
-     final QueryStatusChecker queryStatusChecker) throws Exception 
+    protected void readWithConstraint(final BlockSpiller spiller, final ReadRecordsRequest request,
+     final QueryStatusChecker queryStatusChecker) throws Exception
     {
-        logger.info("readWithConstraint: enter - " + recordsRequest.getSplit());
+        logger.info("readWithConstraint: enter - " + request.getSplit());
+        final ReadRecordsRequest recordsRequest = request.getConstraints().isQueryPassThrough()
+                ? request
+                : withGlueTableProperties(request);
         GraphType graphType = GraphType.PROPERTYGRAPH;
 
         if (configOptions.get(Constants.CFG_GRAPH_TYPE) != null) {
@@ -136,6 +155,65 @@ public class NeptuneRecordHandler extends RecordHandler
         catch (final RuntimeException e) {
             logger.info("readWithContraint: Exception occured " + e);
             throw e;
-        } 
+        }
+    }
+
+    /**
+     * Returns a copy of the request whose Neptune table properties are taken from the AWS Glue table
+     * definition in the configured database. Table properties present in the request are discarded.
+     */
+    @VisibleForTesting
+    ReadRecordsRequest withGlueTableProperties(ReadRecordsRequest request)
+    {
+        TableName tableName = request.getTableName();
+        String databaseName = configOptions.get(Constants.CFG_GLUE_DATABASE_NAME);
+        if (databaseName == null || !databaseName.equalsIgnoreCase(tableName.getSchemaName())) {
+            throw tableNotFound(tableName);
+        }
+
+        GetTableRequest.Builder getTableRequest = GetTableRequest.builder()
+                .databaseName(databaseName)
+                .name(tableName.getTableName());
+        String catalogId = configOptions.get(Constants.CFG_GLUE_CATALOG);
+        if (catalogId != null) {
+            getTableRequest.catalogId(catalogId);
+        }
+        Table table = glue.getTable(getTableRequest.build()).table();
+        if (table == null) {
+            throw tableNotFound(tableName);
+        }
+
+        Map<String, String> metadata = new HashMap<>(request.getSchema().getCustomMetadata());
+        metadata.keySet().removeIf(NeptuneRecordHandler::isTablePropertyKey);
+        if (table.hasParameters()) {
+            table.parameters().forEach((key, value) -> {
+                if (isTablePropertyKey(key)) {
+                    metadata.put(key, value);
+                }
+            });
+        }
+
+        return new ReadRecordsRequest(
+                request.getIdentity(),
+                request.getCatalogName(),
+                request.getQueryId(),
+                tableName,
+                new Schema(request.getSchema().getFields(), metadata),
+                request.getSplit(),
+                request.getConstraints(),
+                request.getMaxBlockSize(),
+                request.getMaxInlineBlockSize());
+    }
+
+    private static boolean isTablePropertyKey(String key)
+    {
+        String normalized = key.toLowerCase(Locale.ROOT);
+        return Constants.TABLE_PROPERTY_KEYS.contains(normalized) || normalized.startsWith(Constants.PREFIX_KEY);
+    }
+
+    private static AthenaConnectorException tableNotFound(TableName tableName)
+    {
+        return new AthenaConnectorException("Table not found: " + tableName,
+                ErrorDetails.builder().errorCode(FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION.toString()).build());
     }
 }

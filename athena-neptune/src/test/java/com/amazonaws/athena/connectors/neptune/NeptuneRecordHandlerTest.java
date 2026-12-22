@@ -20,11 +20,18 @@
 package com.amazonaws.athena.connectors.neptune;
 
 import static com.amazonaws.athena.connector.lambda.domain.predicate.Constraints.DEFAULT_NO_LIMIT;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.amazonaws.athena.connector.lambda.data.Block;
@@ -33,6 +40,8 @@ import com.amazonaws.athena.connector.lambda.data.BlockUtils;
 import com.amazonaws.athena.connector.lambda.data.S3BlockSpillReader;
 import com.amazonaws.athena.connector.lambda.data.SchemaBuilder;
 import com.amazonaws.athena.connector.lambda.domain.Split;
+import com.amazonaws.athena.connector.lambda.domain.TableName;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.domain.predicate.Constraints;
 import com.amazonaws.athena.connector.lambda.domain.predicate.EquatableValueSet;
 import com.amazonaws.athena.connector.lambda.domain.predicate.Range;
@@ -46,6 +55,7 @@ import com.amazonaws.athena.connector.lambda.records.RecordResponse;
 import com.amazonaws.athena.connector.lambda.records.RemoteReadRecordsResponse;
 import com.amazonaws.athena.connector.lambda.security.EncryptionKeyFactory;
 import com.amazonaws.athena.connector.lambda.security.LocalKeyFactory;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.io.ByteStreams;
 import org.apache.arrow.vector.types.Types;
 import org.apache.arrow.vector.types.pojo.Schema;
@@ -71,6 +81,11 @@ import org.mockito.junit.MockitoJUnitRunner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.athena.AthenaClient;
+import software.amazon.awssdk.services.glue.GlueClient;
+import software.amazon.awssdk.services.glue.model.EntityNotFoundException;
+import software.amazon.awssdk.services.glue.model.GetTableRequest;
+import software.amazon.awssdk.services.glue.model.GetTableResponse;
+import software.amazon.awssdk.services.glue.model.Table;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -87,6 +102,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -109,6 +125,9 @@ public class NeptuneRecordHandlerTest extends TestBase {
 
         @Mock
         private NeptuneConnection neptuneConnection;
+
+        @Mock
+        private GlueClient glue;
 
         @Rule
         public TestName testName = new TestName();
@@ -193,7 +212,8 @@ public class NeptuneRecordHandlerTest extends TestBase {
                                         return new ResponseInputStream<>(GetObjectResponse.builder().build(), new ByteArrayInputStream(byteHolder.getBytes()));
                                 });
 
-                handler = new NeptuneRecordHandler(amazonS3, awsSecretsManager, athena, neptuneConnection, com.google.common.collect.ImmutableMap.of());
+                handler = new NeptuneRecordHandler(amazonS3, awsSecretsManager, athena, neptuneConnection, glue,
+                                ImmutableMap.of("glue_database_name", DEFAULT_SCHEMA));
                 spillReader = new S3BlockSpillReader(amazonS3, allocator);
         }
 
@@ -273,6 +293,7 @@ public class NeptuneRecordHandlerTest extends TestBase {
                                 SortedRangeSet.of(Range.greaterThan(allocator, Types.MinorType.INT.getType(), 9)));
 
                 buildGraphTraversal();
+                mockGlueTable(ImmutableMap.of("componenttype", "vertex"));
 
                 ReadRecordsRequest request = new ReadRecordsRequest(IDENTITY, DEFAULT_CATALOG, QUERY_ID, TABLE_NAME,
                 schemaPGVertexForRead, Split.newBuilder(splitLoc, keyFactory.create()).build(),
@@ -300,6 +321,97 @@ public class NeptuneRecordHandlerTest extends TestBase {
                                 }
                         }
                 }
+        }
+
+        private void mockGlueTable(Map<String, String> parameters) {
+                when(glue.getTable(any(GetTableRequest.class))).thenReturn(GetTableResponse.builder()
+                                .table(Table.builder().name(TEST_TABLE).databaseName(DEFAULT_SCHEMA).parameters(parameters).build())
+                                .build());
+        }
+
+        private ReadRecordsRequest readRequest(TableName tableName, Schema schema, Map<String, String> qptArguments) {
+                S3SpillLocation splitLoc = S3SpillLocation.newBuilder().withBucket(UUID.randomUUID().toString())
+                                .withSplitId(UUID.randomUUID().toString()).withQueryId(UUID.randomUUID().toString())
+                                .withIsDirectory(true).build();
+                return new ReadRecordsRequest(IDENTITY, DEFAULT_CATALOG, QUERY_ID, tableName, schema,
+                                Split.newBuilder(splitLoc, keyFactory.create()).build(),
+                                new Constraints(Collections.emptyMap(), Collections.emptyList(), Collections.emptyList(), DEFAULT_NO_LIMIT, qptArguments, null),
+                                1_500_000L, 0L);
+        }
+
+        @Test
+        public void withGlueTableProperties_replacesRequestTableProperties() {
+                mockGlueTable(ImmutableMap.of(
+                                "componenttype", "view",
+                                "query", "g.V().hasLabel('person').valueMap()",
+                                "prefix_ex", "http://example.com/",
+                                "classification", "neptune"));
+                Schema requestSchema = SchemaBuilder.newBuilder()
+                                .addMetadata("componenttype", "view")
+                                .addMetadata("query", "g.V().drop()")
+                                .addMetadata("glabel", "other")
+                                .addMetadata("querymode", "sparql")
+                                .addMetadata("sparql", "select * where { ?s ?p ?o }")
+                                .addMetadata("PREFIX_injected", "http://attacker/")
+                                .addMetadata("unrelated", "kept")
+                                .addStringField("name")
+                                .build();
+
+                ReadRecordsRequest result = handler.withGlueTableProperties(readRequest(TABLE_NAME, requestSchema, Collections.emptyMap()));
+
+                Map<String, String> metadata = result.getSchema().getCustomMetadata();
+                assertEquals("view", metadata.get("componenttype"));
+                assertEquals("g.V().hasLabel('person').valueMap()", metadata.get("query"));
+                assertEquals("http://example.com/", metadata.get("prefix_ex"));
+                assertNull(metadata.get("glabel"));
+                assertNull(metadata.get("querymode"));
+                assertNull(metadata.get("sparql"));
+                assertFalse(metadata.containsKey("PREFIX_injected"));
+                assertFalse(metadata.containsKey("classification"));
+                assertEquals("kept", metadata.get("unrelated"));
+                assertEquals(requestSchema.getFields(), result.getSchema().getFields());
+                assertEquals(TABLE_NAME, result.getTableName());
+        }
+
+        @Test
+        public void withGlueTableProperties_rejectsOtherDatabase() {
+                ReadRecordsRequest request = readRequest(new TableName("other_database", TEST_TABLE), schemaPGQueryForRead, Collections.emptyMap());
+
+                assertThrows(AthenaConnectorException.class, () -> handler.withGlueTableProperties(request));
+                verifyNoInteractions(glue);
+        }
+
+        @Test
+        public void withGlueTableProperties_rejectsWhenDatabaseNotConfigured() {
+                NeptuneRecordHandler unconfigured = new NeptuneRecordHandler(amazonS3, awsSecretsManager, athena, neptuneConnection, glue, ImmutableMap.of());
+                ReadRecordsRequest request = readRequest(TABLE_NAME, schemaPGQueryForRead, Collections.emptyMap());
+
+                assertThrows(AthenaConnectorException.class, () -> unconfigured.withGlueTableProperties(request));
+                verifyNoInteractions(glue);
+        }
+
+        @Test
+        public void doReadRecords_glueTableMissing_doesNotQueryNeptune() {
+                when(glue.getTable(any(GetTableRequest.class))).thenThrow(EntityNotFoundException.builder().message("not found").build());
+                ReadRecordsRequest request = readRequest(TABLE_NAME, schemaPGQueryForRead, Collections.emptyMap());
+
+                assertThrows(EntityNotFoundException.class, () -> handler.doReadRecords(allocator, request));
+                verify(neptuneConnection, never()).getNeptuneClientConnection();
+        }
+
+        @Test
+        public void withGlueTableProperties_usesConfiguredDatabaseAndCatalog() {
+                NeptuneRecordHandler withCatalog = new NeptuneRecordHandler(amazonS3, awsSecretsManager, athena, neptuneConnection, glue,
+                                ImmutableMap.of("glue_database_name", DEFAULT_SCHEMA, "glue_catalog", "123456789012"));
+                mockGlueTable(ImmutableMap.of("componenttype", "vertex"));
+
+                withCatalog.withGlueTableProperties(readRequest(TABLE_NAME, schemaPGVertexForRead, Collections.emptyMap()));
+
+                org.mockito.ArgumentCaptor<GetTableRequest> captor = org.mockito.ArgumentCaptor.forClass(GetTableRequest.class);
+                verify(glue).getTable(captor.capture());
+                assertEquals(DEFAULT_SCHEMA, captor.getValue().databaseName());
+                assertEquals(TEST_TABLE, captor.getValue().name());
+                assertEquals("123456789012", captor.getValue().catalogId());
         }
 
         private class ByteHolder {
