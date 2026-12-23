@@ -36,7 +36,7 @@
             <artifactId>influxdb3-java</artifactId>
             <!-- 1.8.0 is the latest release built on Arrow 18.3.0, the SDK's ${apache.arrow.version}. Releases
                  1.9.0 and later are built on Arrow 19. Upgrade only together with the SDK's Arrow version. -->
-            <version>1.8.0</version>
+            <version>1.11.1</version>
             <exclusions>
                 <!-- Exclude SLF4J — the SDK already bundles it -->
                 <exclusion>
