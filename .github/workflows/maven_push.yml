@@ -1,6 +1,6 @@
 name: Java CI Push
 
-on: [push, pull_request, workflow_dispatch]
+on: [push, pull_request, merge_group, workflow_dispatch]
 
 permissions:
   contents: read
