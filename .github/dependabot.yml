@@ -17,11 +17,17 @@ updates:
       - dependency-name: "io.grpc:grpc-api"
       - dependency-name: "software.amazon.msk:aws-msk-iam-auth"
       - dependency-name: "org.apache.tinkerpop:*"
+    groups:
+      maven-minor-patch:
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      github-actions-minor-patch:
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "npm"
     directory: "/validation_testing/cdk_federation_infra_provisioning/app"
