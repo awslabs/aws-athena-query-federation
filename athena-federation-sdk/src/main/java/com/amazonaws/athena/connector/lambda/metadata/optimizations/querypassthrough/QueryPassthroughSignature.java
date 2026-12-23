@@ -157,9 +157,35 @@ public interface QueryPassthroughSignature
      */
     default boolean allowQueryPassthrough(Map<String, String> configOptions)
     {
-        String enableQueryPassthroughEnvVal = configOptions
-                .getOrDefault(ENABLE_QUERY_PASSTHROUGH, DEFAULT_ENABLE_QUERY_PASSTHROUGH_STATE)
-                .toLowerCase();
-        return enableQueryPassthroughEnvVal.equals("true");
+        return isQueryPassthroughEnabled(configOptions);
+    }
+
+    /**
+     * SDK-wide check of the {@code enable_query_passthrough} setting, using the SDK default when it is absent.
+     *
+     * @param configOptions the connector's configuration (Lambda environment / Glue connection properties)
+     * @return true if query passthrough is enabled; otherwise false
+     */
+    static boolean isQueryPassthroughEnabled(Map<String, String> configOptions)
+    {
+        String enableQueryPassthroughVal = configOptions == null
+                ? DEFAULT_ENABLE_QUERY_PASSTHROUGH_STATE
+                : configOptions.getOrDefault(ENABLE_QUERY_PASSTHROUGH, DEFAULT_ENABLE_QUERY_PASSTHROUGH_STATE);
+        return "true".equalsIgnoreCase(enableQueryPassthroughVal);
+    }
+
+    /**
+     * Enforces {@code enable_query_passthrough} when a passthrough request is handled.
+     *
+     * @param configOptions the connector's configuration (Lambda environment / Glue connection properties)
+     * @throws AthenaConnectorException with {@code OPERATION_NOT_SUPPORTED_EXCEPTION} if passthrough is disabled
+     */
+    static void assertQueryPassthroughEnabled(Map<String, String> configOptions)
+    {
+        if (!isQueryPassthroughEnabled(configOptions)) {
+            throw new AthenaConnectorException("Query passthrough is disabled for this connector ("
+                    + ENABLE_QUERY_PASSTHROUGH + "=false)",
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString()).build());
+        }
     }
 }

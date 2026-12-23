@@ -93,6 +93,7 @@ public class Db2MetadataHandler extends JdbcMetadataHandler
 {
     private static final Logger LOGGER = LoggerFactory.getLogger(Db2MetadataHandler.class);
     static final String PARTITIONING_COLUMN = "PARTITIONING_COLUMN";
+    static final String PARTITION_INFO_SEPARATOR = ":::";
     /**
      * DB2 has max number of partition 32,000
      */
@@ -266,7 +267,7 @@ public class Db2MetadataHandler extends JdbcMetadataHandler
                     // 2. This API is not paginated, we could use order by and limit clause with offsets here.
                     blockWriter.writeRows((Block block, int rowNum) ->
                     {
-                        block.setValue(PARTITION_NUMBER, rowNum, columnName + ":::" + resultSet.getString("DATAPARTITIONID"));
+                        block.setValue(PARTITION_NUMBER, rowNum, columnName + PARTITION_INFO_SEPARATOR + resultSet.getString("SEQNO"));
                         //we wrote 1 row so we return 1
                         return 1;
                     });
@@ -315,11 +316,13 @@ public class Db2MetadataHandler extends JdbcMetadataHandler
             // so that it can be used while framing the query where clause in
             // QueryStringBuilder as partition identification.
             // Included partition information to split if the table is partitioned
-            if (partInfo.contains(":::")) {
-                String[] partInfoAr = partInfo.split(":::");
+            // The partition value is "<column name>:::<SEQNO>". A column name can itself contain ":::",
+            // but the id is an integer from SYSCAT.DATAPARTITIONS and cannot, so split on the LAST separator.
+            int separatorIndex = partInfo.lastIndexOf(PARTITION_INFO_SEPARATOR);
+            if (separatorIndex >= 0) {
                 splitBuilder = Split.newBuilder(spillLocation, makeEncryptionKey(getRequestOverrideConfig(getSplitsRequest)))
-                        .add(PARTITIONING_COLUMN, partInfoAr[0])
-                        .add(PARTITION_NUMBER, partInfoAr[1]);
+                        .add(PARTITIONING_COLUMN, partInfo.substring(0, separatorIndex))
+                        .add(PARTITION_NUMBER, partInfo.substring(separatorIndex + PARTITION_INFO_SEPARATOR.length()));
             }
             else {
                 splitBuilder = Split.newBuilder(spillLocation, makeEncryptionKey(getRequestOverrideConfig(getSplitsRequest)))

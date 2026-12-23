@@ -40,6 +40,7 @@ import com.amazonaws.athena.connector.lambda.metadata.ListSchemasRequest;
 import com.amazonaws.athena.connector.lambda.metadata.ListSchemasResponse;
 import com.amazonaws.athena.connector.lambda.metadata.ListTablesRequest;
 import com.amazonaws.athena.connector.lambda.metadata.ListTablesResponse;
+import com.amazonaws.athena.connector.lambda.metadata.optimizations.querypassthrough.QueryPassthroughSignature;
 import com.amazonaws.athena.connector.lambda.records.ReadRecordsRequest;
 import com.amazonaws.athena.connector.lambda.request.FederationRequest;
 import com.amazonaws.athena.connector.lambda.request.FederationResponse;
@@ -57,6 +58,7 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import software.amazon.awssdk.services.athena.AthenaClient;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
 
 import java.io.ByteArrayInputStream;
@@ -90,10 +92,12 @@ public class MetadataHandlerTest
     @Mock
     private Constraints mockConstraints;
 
+    private Map<String, String> configOptions;
+
     @Before
     public void setUp()
     {
-        Map<String, String> configOptions = new HashMap<>();
+        configOptions = new HashMap<>();
         String bucket = "bucket";
         configOptions.put("spill_bucket", bucket);
         String prefix = "prefix";
@@ -305,6 +309,54 @@ public class MetadataHandlerTest
 
         FederationResponse response = objectMapper.readValue(validTestOutputStream.toByteArray(), FederationResponse.class);
         assertNotNull(response);
+    }
+
+    @Test
+    public void getTable_queryPassthroughDisabled_rejectsBeforeSchemaResolution() throws Exception
+    {
+        configOptions.put(QueryPassthroughSignature.ENABLE_QUERY_PASSTHROUGH, "false");
+        try {
+            invokeGetTable(new GetTableRequest(identity, QUERY_ID, CATALOG, new TableName(SCHEMA_NAME, TABLE_NAME),
+                    Map.of("schemaFunctionName", "SYSTEM.QUERY", "QUERY", "anything")));
+            fail("Expected AthenaConnectorException when query passthrough is disabled");
+        }
+        catch (AthenaConnectorException e) {
+            assertTrue(e.getMessage().contains(QueryPassthroughSignature.ENABLE_QUERY_PASSTHROUGH));
+            assertEquals(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString(), e.getErrorDetails().errorCode());
+        }
+    }
+
+    @Test
+    public void getTable_queryPassthroughEnabled_reachesQueryPassthroughSchema() throws Exception
+    {
+        configOptions.put(QueryPassthroughSignature.ENABLE_QUERY_PASSTHROUGH, "true");
+        try {
+            invokeGetTable(new GetTableRequest(identity, QUERY_ID, CATALOG, new TableName(SCHEMA_NAME, TABLE_NAME),
+                    Map.of("schemaFunctionName", "SYSTEM.QUERY", "QUERY", "anything")));
+            fail("Expected the base doGetQueryPassthroughSchema 'Not implemented' exception");
+        }
+        catch (AthenaConnectorException e) {
+            // The base implementation throws "Not implemented": the request got past the enablement check.
+            assertEquals("Not implemented", e.getMessage());
+        }
+    }
+
+    @Test
+    public void getTable_queryPassthroughDisabled_allowsNonPassthroughGetTable() throws Exception
+    {
+        configOptions.put(QueryPassthroughSignature.ENABLE_QUERY_PASSTHROUGH, "false");
+        FederationResponse response = invokeGetTable(new GetTableRequest(identity, QUERY_ID, CATALOG, new TableName(SCHEMA_NAME, TABLE_NAME), Map.of()));
+        assertNotNull(response);
+    }
+
+    private FederationResponse invokeGetTable(GetTableRequest request) throws IOException
+    {
+        ObjectMapper objectMapper = VersionedObjectMapperFactory.create(blockAllocator);
+        ByteArrayOutputStream inputBytes = new ByteArrayOutputStream();
+        objectMapper.writeValue(inputBytes, request);
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        metadataHandler.handleRequest(new ByteArrayInputStream(inputBytes.toByteArray()), outputStream, mock(Context.class));
+        return objectMapper.readValue(outputStream.toByteArray(), FederationResponse.class);
     }
 
     @Test
