@@ -95,9 +95,10 @@ import static com.amazonaws.athena.connector.lambda.domain.predicate.Constraints
 import static com.amazonaws.athena.connector.lambda.metadata.ListTablesRequest.UNLIMITED_PAGE_SIZE_VALUE;
 import static com.amazonaws.athena.connectors.vertica.VerticaConstants.VERTICA_NAME;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.nullable;
 
@@ -959,8 +960,8 @@ public class VerticaMetadataHandlerTest extends TestBase
 
         verticaMetadataHandlerMocked.doGetSplits(allocator, req);
 
-        // connection.close() must be called (try-with-resources in doGetSplits)
-        Mockito.verify(connection, Mockito.times(1)).close();
+        // access check and export each borrow/close a connection
+        Mockito.verify(connection, Mockito.times(2)).close();
     }
     
     @Test
@@ -1024,6 +1025,9 @@ public class VerticaMetadataHandlerTest extends TestBase
         Assert.assertArrayEquals(new String[]{"testDB1"}, response.getSchemas().toArray());
         Mockito.verify(jdbcConnectionFactory, Mockito.times(2))
                 .getConnection(nullable(CredentialsProvider.class));
+        Mockito.verify(staleConnection, Mockito.times(1)).abort(Mockito.any());
+        Mockito.verify(freshConnection, Mockito.never()).abort(Mockito.any());
+        assertNotSame("Retry must use a different connection than the failed one", staleConnection, freshConnection);
     }
 
     @Test
@@ -1062,6 +1066,55 @@ public class VerticaMetadataHandlerTest extends TestBase
         assertEquals(tableSchema, response.getSchema());
         Mockito.verify(jdbcConnectionFactory, Mockito.times(2))
                 .getConnection(nullable(CredentialsProvider.class));
+    }
+
+    @Test
+    public void doGetSplits_StaleAccessCheck_RetriesAccessAndExportsOnce() throws Exception
+    {
+        Schema schema = SchemaBuilder.newBuilder()
+                .addStringField("preparedStmt")
+                .addStringField(TEST_QUERY_ID)
+                .addStringField(AWS_REGION_SQL_FIELD)
+                .build();
+
+        Block partitions = allocator.createBlock(schema);
+        BlockUtils.setValue(partitions.getFieldVector("preparedStmt"), 0, TEST_VALUE);
+        BlockUtils.setValue(partitions.getFieldVector(TEST_QUERY_ID), 0, "123");
+        BlockUtils.setValue(partitions.getFieldVector(AWS_REGION_SQL_FIELD), 0, "us-west-2");
+
+        Connection staleConnection = Mockito.mock(Connection.class, Mockito.RETURNS_DEEP_STUBS);
+        Mockito.when(staleConnection.prepareStatement(Mockito.anyString()))
+                .thenThrow(new SQLException("Unexpected message type: RowDescription", "S1000", 100023));
+
+        Connection accessConnection = Mockito.mock(Connection.class, Mockito.RETURNS_DEEP_STUBS);
+        Connection exportConnection = Mockito.mock(Connection.class, Mockito.RETURNS_DEEP_STUBS);
+        PreparedStatement exportStatement = Mockito.mock(PreparedStatement.class);
+        Mockito.when(exportConnection.prepareStatement(Mockito.anyString())).thenReturn(exportStatement);
+
+        Mockito.when(jdbcConnectionFactory.getConnection(nullable(CredentialsProvider.class)))
+                .thenReturn(staleConnection)
+                .thenReturn(accessConnection)
+                .thenReturn(exportConnection);
+
+        Mockito.when(verticaMetadataHandlerMocked.getS3ExportBucket()).thenReturn(TEST_S3_BUCKET);
+        Mockito.when(amazonS3.listObjects(nullable(ListObjectsRequest.class)))
+                .thenReturn(ListObjectsResponse.builder().contents(Collections.emptyList()).build())
+                .thenReturn(ListObjectsResponse.builder()
+                        .contents(Collections.singletonList(S3Object.builder().key("testKey").build()))
+                        .build());
+
+        GetSplitsRequest req = new GetSplitsRequest(federatedIdentity, TEST_QUERY_ID, "catalog_name",
+                new TableName("schema", "table_name"), partitions, Collections.emptyList(),
+                new Constraints(Collections.emptyMap(), Collections.emptyList(), Collections.emptyList(), DEFAULT_NO_LIMIT, Collections.emptyMap(), null), null);
+
+        GetSplitsResponse response = verticaMetadataHandlerMocked.doGetSplits(allocator, req);
+
+        assertNotNull(response);
+        Mockito.verify(staleConnection, Mockito.times(1)).abort(Mockito.any());
+        Mockito.verify(jdbcConnectionFactory, Mockito.times(3))
+                .getConnection(nullable(CredentialsProvider.class));
+        Mockito.verify(exportStatement, Mockito.times(2)).execute();
+        Mockito.verify(exportConnection, Mockito.times(1)).close();
     }
 
     private Schema createTestSchema(String... columnSpecs)

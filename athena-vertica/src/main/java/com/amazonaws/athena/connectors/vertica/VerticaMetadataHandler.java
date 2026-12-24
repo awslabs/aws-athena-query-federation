@@ -138,21 +138,21 @@ public class VerticaMetadataHandler
     }
 
     @FunctionalInterface
-    private interface SqlSupplier<T>
+    private interface SqlFunction<T>
     {
-        T get() throws Exception;
+        T apply(Connection connection) throws Exception;
     }
 
     /**
-     * Executes a JDBC-backed action, retrying once on Vertica error 100023, which indicates a
-     * stale pooled connection reused after a Lambda freeze/resume. The retry borrows a new
-     * connection, so it must be paired with try-with-resources cleanup (a leaked/unclosed
-     * connection would just be re-borrowed in the same broken state).
+     * Borrows a connection, runs the JDBC action, and retries once on Vertica error 100023,
+     * which indicates a stale pooled connection reused after a Lambda freeze/resume.
+     * The failed connection is aborted before close so HikariCP discards it instead of
+     * returning the same physical connection to the pool.
      */
-    private <T> T withStaleConnectionRetry(SqlSupplier<T> action) throws Exception
+    private <T> T withConnectionAndStaleRetry(SqlFunction<T> action) throws Exception
     {
         try {
-            return action.get();
+            return executeWithConnection(action);
         }
         catch (SQLException e) {
             if (e.getErrorCode() != VERTICA_STALE_CONNECTION_ERROR) {
@@ -160,7 +160,37 @@ public class VerticaMetadataHandler
             }
             logger.warn("Stale connection detected (errorCode={}), retrying once with a fresh connection",
                     VERTICA_STALE_CONNECTION_ERROR);
-            return action.get();
+            return executeWithConnection(action);
+        }
+    }
+
+    private <T> T executeWithConnection(SqlFunction<T> action) throws Exception
+    {
+        Connection connection = getJdbcConnectionFactory().getConnection(getCredentialProvider());
+        try {
+            return action.apply(connection);
+        }
+        catch (SQLException e) {
+            discardStaleConnection(connection, e);
+            throw e;
+        }
+        finally {
+            connection.close();
+        }
+    }
+
+    private void discardStaleConnection(Connection connection, SQLException e)
+    {
+        if (connection == null || e.getErrorCode() != VERTICA_STALE_CONNECTION_ERROR) {
+            return;
+        }
+        try {
+            // abort() marks the connection unusable so close() cannot return it to the pool.
+            connection.abort(Runnable::run);
+            logger.warn("Aborted stale Vertica connection after errorCode={}", VERTICA_STALE_CONNECTION_ERROR);
+        }
+        catch (Exception abortException) {
+            logger.warn("Failed to abort stale Vertica connection: {}", abortException.getMessage());
         }
     }
 
@@ -177,15 +207,13 @@ public class VerticaMetadataHandler
             throws Exception
     {
         logger.info("doListSchemaNames: {}", request.getCatalogName());
-        return withStaleConnectionRetry(() -> {
+        return withConnectionAndStaleRetry(client -> {
             List<String> schemas = new ArrayList<>();
-            try (Connection client = getJdbcConnectionFactory().getConnection(getCredentialProvider())) {
-                DatabaseMetaData dbMetadata = client.getMetaData();
-                ResultSet rs = dbMetadata.getTables(null, null, null, TABLE_TYPES);
-                while (rs.next()) {
-                    if (!schemas.contains(rs.getString(TABLE_SCHEMA))) {
-                        schemas.add(rs.getString(TABLE_SCHEMA));
-                    }
+            DatabaseMetaData dbMetadata = client.getMetaData();
+            ResultSet rs = dbMetadata.getTables(null, null, null, TABLE_TYPES);
+            while (rs.next()) {
+                if (!schemas.contains(rs.getString(TABLE_SCHEMA))) {
+                    schemas.add(rs.getString(TABLE_SCHEMA));
                 }
             }
             return new ListSchemasResponse(request.getCatalogName(), schemas);
@@ -218,25 +246,23 @@ public class VerticaMetadataHandler
         queryPassthrough.verify(getTableRequest.getQueryPassthroughArguments());
         String customerPassedQuery = getTableRequest.getQueryPassthroughArguments().get(JdbcQueryPassthrough.QUERY);
 
-        return withStaleConnectionRetry(() -> {
-            try (Connection connection = getJdbcConnectionFactory().getConnection(getCredentialProvider())) {
-                PreparedStatement preparedStatement = connection.prepareStatement(customerPassedQuery);
-                ResultSetMetaData metadata = preparedStatement.getMetaData();
-                if (metadata == null) {
-                    throw new UnsupportedOperationException("Query not supported: ResultSetMetaData not available for query: " + customerPassedQuery);
-                }
-                SchemaBuilder schemaBuilder = SchemaBuilder.newBuilder();
-
-                for (int columnIndex = 1; columnIndex <= metadata.getColumnCount(); columnIndex++) {
-                    String columnName = metadata.getColumnName(columnIndex);
-                    String columnLabel = metadata.getColumnLabel(columnIndex);
-                    columnName = columnName.equals(columnLabel) ? columnName : columnLabel;
-                    convertToArrowType(schemaBuilder, columnName, metadata.getColumnTypeName(columnIndex));
-                }
-
-                Schema schema = schemaBuilder.build();
-                return new GetTableResponse(getTableRequest.getCatalogName(), getTableRequest.getTableName(), schema, Collections.emptySet());
+        return withConnectionAndStaleRetry(connection -> {
+            PreparedStatement preparedStatement = connection.prepareStatement(customerPassedQuery);
+            ResultSetMetaData metadata = preparedStatement.getMetaData();
+            if (metadata == null) {
+                throw new UnsupportedOperationException("Query not supported: ResultSetMetaData not available for query: " + customerPassedQuery);
             }
+            SchemaBuilder schemaBuilder = SchemaBuilder.newBuilder();
+
+            for (int columnIndex = 1; columnIndex <= metadata.getColumnCount(); columnIndex++) {
+                String columnName = metadata.getColumnName(columnIndex);
+                String columnLabel = metadata.getColumnLabel(columnIndex);
+                columnName = columnName.equals(columnLabel) ? columnName : columnLabel;
+                convertToArrowType(schemaBuilder, columnName, metadata.getColumnTypeName(columnIndex));
+            }
+
+            Schema schema = schemaBuilder.build();
+            return new GetTableResponse(getTableRequest.getCatalogName(), getTableRequest.getTableName(), schema, Collections.emptySet());
         });
     }
 
@@ -260,17 +286,15 @@ public class VerticaMetadataHandler
     @Override
     public GetTableResponse doGetTable(BlockAllocator allocator, GetTableRequest request) throws Exception
     {
-        return withStaleConnectionRetry(() -> {
+        return withConnectionAndStaleRetry(connection -> {
             Set<String> partitionCols = new HashSet<>();
-            try (Connection connection = getJdbcConnectionFactory().getConnection(getCredentialProvider())) {
-                //build the schema as per columns in Vertica
-                Schema schema = verticaSchemaUtils.buildTableSchema(connection, request.getTableName());
-                return new GetTableResponse(request.getCatalogName(),
-                        request.getTableName(),
-                        schema,
-                        partitionCols
-                );
-            }
+            //build the schema as per columns in Vertica
+            Schema schema = verticaSchemaUtils.buildTableSchema(connection, request.getTableName());
+            return new GetTableResponse(request.getCatalogName(),
+                    request.getTableName(),
+                    schema,
+                    partitionCols
+            );
         });
     }
 
@@ -314,21 +338,19 @@ public class VerticaMetadataHandler
         //else old logic
 
         VerticaExportQueryBuilder queryBuilder = queryFactory.createVerticaExportQueryBuilder();
-        String preparedSQLStmt = withStaleConnectionRetry(() -> {
-            try (Connection connection = getJdbcConnectionFactory().getConnection(getCredentialProvider())) {
-                if (!request.getTableName().getQualifiedTableName().equalsIgnoreCase(queryPassthrough.getFunctionSignature())) {
-                    DatabaseMetaData dbMetadata = connection.getMetaData();
-                    ResultSet definition = dbMetadata.getColumns(null, tableName.getSchemaName(), tableName.getTableName(), null);
+        String preparedSQLStmt = withConnectionAndStaleRetry(connection -> {
+            if (!request.getTableName().getQualifiedTableName().equalsIgnoreCase(queryPassthrough.getFunctionSignature())) {
+                DatabaseMetaData dbMetadata = connection.getMetaData();
+                ResultSet definition = dbMetadata.getColumns(null, tableName.getSchemaName(), tableName.getTableName(), null);
 
-                    return queryBuilder.withS3ExportBucket(s3ExportBucket)
-                            .withQueryID(queryID)
-                            .withColumns(definition, schemaName)
-                            .fromTable(tableName.getSchemaName(), tableName.getTableName())
-                            .withConstraints(constraints, schemaName)
-                            .build();
-                }
-                return null;
+                return queryBuilder.withS3ExportBucket(s3ExportBucket)
+                        .withQueryID(queryID)
+                        .withColumns(definition, schemaName)
+                        .fromTable(tableName.getSchemaName(), tableName.getTableName())
+                        .withConstraints(constraints, schemaName)
+                        .build();
             }
+            return null;
         });
 
         logger.info("Vertica Export Statement: {}", preparedSQLStmt);
@@ -364,92 +386,96 @@ public class VerticaMetadataHandler
     {
         //ToDo: implement use of a continuation token to use in case of larger queries
         try {
-            return withStaleConnectionRetry(() -> {
-                try (Connection connection = getJdbcConnectionFactory().getConnection(getCredentialProvider())) {
-                    Set<Split> splits = new HashSet<>();
-                    String exportBucket = getS3ExportBucket();
-                    String queryId = request.getQueryId().replace("-","");
-                    Constraints constraints  = request.getConstraints();
-                    String s3ExportBucket = getS3ExportBucket();
-                    String sqlStatement;
-                    //testing if the user has access to the requested table
+            Constraints constraints  = request.getConstraints();
+            // Retry only the read-only access check. S3 export must run once.
+            if (!constraints.isQueryPassThrough()) {
+                withConnectionAndStaleRetry(connection -> {
+                    testAccess(connection, request.getTableName());
+                    return null;
+                });
+            }
 
-                    FieldReader fieldReaderQid = request.getPartitions().getFieldReader("queryId");
-                    String queryID  = fieldReaderQid.readText().toString();
+            try (Connection connection = getJdbcConnectionFactory().getConnection(getCredentialProvider())) {
+                Set<Split> splits = new HashSet<>();
+                String exportBucket = getS3ExportBucket();
+                String queryId = request.getQueryId().replace("-","");
+                String s3ExportBucket = getS3ExportBucket();
+                String sqlStatement;
 
-                    //get the SQL statement which was created in getPartitions
-                    FieldReader fieldReaderPS = request.getPartitions().getFieldReader("preparedStmt");
-                    if (constraints.isQueryPassThrough()) {
-                        String preparedSQL = buildQueryPassthroughSql(constraints);
+                FieldReader fieldReaderQid = request.getPartitions().getFieldReader("queryId");
+                String queryID  = fieldReaderQid.readText().toString();
 
-                        VerticaExportQueryBuilder queryBuilder = queryFactory.createQptVerticaExportQueryBuilder();
-                        sqlStatement = queryBuilder.withS3ExportBucket(s3ExportBucket)
-                                .withQueryID(queryID)
-                                .withPreparedStatementSQL(preparedSQL).build();
-                        logger.info("Vertica Export Statement: {}", sqlStatement);
-                    }
-                    else {
-                        testAccess(connection, request.getTableName());
-                        sqlStatement = fieldReaderPS.readText().toString();
-                    }
-                    String catalogName = request.getCatalogName();
+                //get the SQL statement which was created in getPartitions
+                FieldReader fieldReaderPS = request.getPartitions().getFieldReader("preparedStmt");
+                if (constraints.isQueryPassThrough()) {
+                    String preparedSQL = buildQueryPassthroughSql(constraints);
 
-                    FieldReader fieldReaderAwsRegion = request.getPartitions().getFieldReader("awsRegionSql");
-                    String awsRegionSql  = fieldReaderAwsRegion.readText().toString();
+                    VerticaExportQueryBuilder queryBuilder = queryFactory.createQptVerticaExportQueryBuilder();
+                    sqlStatement = queryBuilder.withS3ExportBucket(s3ExportBucket)
+                            .withQueryID(queryID)
+                            .withPreparedStatementSQL(preparedSQL).build();
+                    logger.info("Vertica Export Statement: {}", sqlStatement);
+                }
+                else {
+                    sqlStatement = fieldReaderPS.readText().toString();
+                }
+                String catalogName = request.getCatalogName();
 
-                    // Split the string by the first occurrence of "/"
-                    String[] s3ExportBucketPath = exportBucket.split(SEPARATOR, 2); // The '2' limits the split to 2 parts
-                    String s3ExportBucketName;
-                    String remainingPath;
+                FieldReader fieldReaderAwsRegion = request.getPartitions().getFieldReader("awsRegionSql");
+                String awsRegionSql  = fieldReaderAwsRegion.readText().toString();
 
-                    if (s3ExportBucketPath.length == 2) {
-                        s3ExportBucketName = s3ExportBucketPath[0];
-                        remainingPath = s3ExportBucketPath[1] + SEPARATOR;
-                    } else {
-                        s3ExportBucketName = s3ExportBucket;
-                        remainingPath = "";
-                    }
-                    String prefix = remainingPath + queryId;
+                // Split the string by the first occurrence of "/"
+                String[] s3ExportBucketPath = exportBucket.split(SEPARATOR, 2); // The '2' limits the split to 2 parts
+                String s3ExportBucketName;
+                String remainingPath;
 
-                    List<S3Object> s3ObjectsList = getlistExportedObjects(s3ExportBucketName, prefix);
-                    if (s3ObjectsList.isEmpty()) {
-                        // Execute queries on Vertica if S3 export bucket does not contain objects for given queryId
-                        executeQueriesOnVertica(connection, sqlStatement, awsRegionSql);
-                        // Retrieve the S3 objects list for given queryId
-                        s3ObjectsList = getlistExportedObjects(s3ExportBucketName, prefix);
-                    }
+                if (s3ExportBucketPath.length == 2) {
+                    s3ExportBucketName = s3ExportBucketPath[0];
+                    remainingPath = s3ExportBucketPath[1] + SEPARATOR;
+                } else {
+                    s3ExportBucketName = s3ExportBucket;
+                    remainingPath = "";
+                }
+                String prefix = remainingPath + queryId;
 
-                    Split split;
+                List<S3Object> s3ObjectsList = getlistExportedObjects(s3ExportBucketName, prefix);
+                if (s3ObjectsList.isEmpty()) {
+                    // Execute queries on Vertica if S3 export bucket does not contain objects for given queryId
+                    executeQueriesOnVertica(connection, sqlStatement, awsRegionSql);
+                    // Retrieve the S3 objects list for given queryId
+                    s3ObjectsList = getlistExportedObjects(s3ExportBucketName, prefix);
+                }
 
-                    // Create a split for each s3 object
-                    if(!s3ObjectsList.isEmpty())
+                Split split;
+
+                // Create a split for each s3 object
+                if(!s3ObjectsList.isEmpty())
+                {
+                    for (S3Object s3Object : s3ObjectsList)
                     {
-                        for (S3Object s3Object : s3ObjectsList)
-                        {
-                            split = Split.newBuilder(makeSpillLocation(request), makeEncryptionKey())
-                                    .add(VERTICA_SPLIT_QUERY_ID, queryID)
-                                    .add(VERTICA_SPLIT_EXPORT_BUCKET, s3ExportBucketName)
-                                    .add(VERTICA_SPLIT_OBJECT_KEY, s3Object.key())
-                                    .build();
-                            splits.add(split);
-
-                        }
-                        return new GetSplitsResponse(catalogName, splits);
-                    }
-                    else
-                    {
-                        //No records were exported by Vertica for the issued query, creating a "empty" split
-                        logger.info("No records were exported by Vertica");
                         split = Split.newBuilder(makeSpillLocation(request), makeEncryptionKey())
                                 .add(VERTICA_SPLIT_QUERY_ID, queryID)
-                                .add(VERTICA_SPLIT_EXPORT_BUCKET, exportBucket)
-                                .add(VERTICA_SPLIT_OBJECT_KEY, EMPTY_STRING)
+                                .add(VERTICA_SPLIT_EXPORT_BUCKET, s3ExportBucketName)
+                                .add(VERTICA_SPLIT_OBJECT_KEY, s3Object.key())
                                 .build();
                         splits.add(split);
-                        return new GetSplitsResponse(catalogName,split);
+
                     }
+                    return new GetSplitsResponse(catalogName, splits);
                 }
-            });
+                else
+                {
+                    //No records were exported by Vertica for the issued query, creating a "empty" split
+                    logger.info("No records were exported by Vertica");
+                    split = Split.newBuilder(makeSpillLocation(request), makeEncryptionKey())
+                            .add(VERTICA_SPLIT_QUERY_ID, queryID)
+                            .add(VERTICA_SPLIT_EXPORT_BUCKET, exportBucket)
+                            .add(VERTICA_SPLIT_OBJECT_KEY, EMPTY_STRING)
+                            .build();
+                    splits.add(split);
+                    return new GetSplitsResponse(catalogName,split);
+                }
+            }
         }
         catch (RuntimeException e) {
             throw e;
@@ -500,24 +526,39 @@ public class VerticaMetadataHandler
         return listObjectsResponse.contents();
     }
 
-    private void testAccess(Connection conn, TableName table) {
+    private void testAccess(Connection conn, TableName table) throws SQLException
+    {
         String sql = "SELECT * FROM " + PredicateBuilder.getFromClauseWithSplit(table.getSchemaName(), table.getTableName()) + " LIMIT 1";
         logger.info("Checking if the user has access to {}.{}", table.getSchemaName(), table.getTableName());
         try {
             PreparedStatement testAccessSql = conn.prepareStatement(sql);
             ResultSet resultSet = testAccessSql.executeQuery();
-        } catch (Exception e) {
-            if (e.getMessage().contains("Permission denied")) {
-                throw new RuntimeException("Permission Denied: " + e.getMessage());
-            } else if (e.getMessage().contains("Insufficient privilege")) {
-                throw new RuntimeException("Insufficient privilege" + e.getMessage());
-            } else {
-                throw new RuntimeException(e.getMessage());
+        }
+        catch (SQLException e) {
+            // Preserve SQLException so stale-connection retry can see Vertica error 100023.
+            if (e.getErrorCode() == VERTICA_STALE_CONNECTION_ERROR) {
+                throw e;
             }
+            throwAccessException(e);
+        }
+        catch (Exception e) {
+            throwAccessException(e);
         }
         logger.info("User has access to {}.{}", table.getSchemaName(), table.getTableName());
+    }
 
-
+    private void throwAccessException(Exception e)
+    {
+        String message = e.getMessage() == null ? "" : e.getMessage();
+        if (message.contains("Permission denied")) {
+            throw new RuntimeException("Permission Denied: " + message);
+        }
+        else if (message.contains("Insufficient privilege")) {
+            throw new RuntimeException("Insufficient privilege" + message);
+        }
+        else {
+            throw new RuntimeException(message);
+        }
     }
 
     public String getS3ExportBucket()
