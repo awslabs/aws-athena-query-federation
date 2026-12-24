@@ -34,6 +34,7 @@ import org.apache.arrow.vector.types.Types;
 import org.apache.arrow.vector.types.pojo.ArrowType;
 import org.apache.arrow.vector.types.pojo.Field;
 import org.apache.arrow.vector.types.pojo.FieldType;
+import org.apache.arrow.vector.types.pojo.Schema;
 import org.bson.Document;
 import org.bson.types.ObjectId;
 import org.junit.jupiter.api.Assertions;
@@ -51,6 +52,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class QueryUtilsTest
 {
+    private static final String FIRST_ID = "4ecbe7f9e8c1c9092c000027";
+    private static final String SECOND_ID = "4ecbe7f9e8c1c9092c000028";
+
     private final BlockAllocatorImpl allocator = new BlockAllocatorImpl();
 
     @Test
@@ -94,6 +98,63 @@ public class QueryUtilsTest
         Document expected =
                 new Document("_id", new Document("$eq", new ObjectId("4ecbe7f9e8c1c9092c000027")));
         assertEquals(expected, result);
+    }
+
+    @Test
+    public void testIdInPredicateWithAndWithoutTranslation() throws Exception
+    {
+        Field id = Field.nullable("_id", new ArrowType.Utf8());
+        Schema schema = new Schema(List.of(id));
+        try (ValueSet ids = SortedRangeSet.of(
+                Range.equal(allocator, id.getType(), FIRST_ID),
+                Range.equal(allocator, id.getType(), SECOND_ID))) {
+            Map<String, ValueSet> summary = Map.of("_id", ids);
+            assertEquals(new Document("_id", new Document("$in", List.of(new ObjectId(FIRST_ID), new ObjectId(SECOND_ID)))),
+                    QueryUtils.makeQuery(schema, summary));
+            assertEquals(new Document("_id", new Document("$in", List.of(FIRST_ID, SECOND_ID))),
+                    QueryUtils.makeQuery(schema, summary, false));
+        }
+    }
+
+    @Test
+    public void testIdNotInPredicateWithAndWithoutTranslation()
+    {
+        LogicalExpression expression = new LogicalExpression(
+                new ColumnPredicate("_id", SubstraitOperator.NOT_IN, List.of(FIRST_ID, SECOND_ID), new ArrowType.Utf8()));
+
+        assertEquals(new Document("_id", new Document("$nin", List.of(new ObjectId(FIRST_ID), new ObjectId(SECOND_ID)))),
+                QueryUtils.makeQueryFromLogicalExpression(expression));
+        assertEquals(new Document("_id", new Document("$nin", List.of(FIRST_ID, SECOND_ID))),
+                QueryUtils.makeQueryFromLogicalExpression(expression, false));
+    }
+
+    @Test
+    public void testStringIdsInNegatedOr()
+    {
+        List<ColumnPredicate> children = List.of(
+                new ColumnPredicate("_id", SubstraitOperator.EQUAL, "first", new ArrowType.Utf8()),
+                new ColumnPredicate("_id", SubstraitOperator.EQUAL, "second", new ArrowType.Utf8()));
+        LogicalExpression expression = new LogicalExpression(new ColumnPredicate(null, SubstraitOperator.NOR, children, null));
+
+        Document excludedIds = new Document("$nor", List.of(
+                new Document("_id", new Document("$eq", "first")),
+                new Document("_id", new Document("$eq", "second"))));
+        assertEquals(new Document("$and", List.of(new Document("_id", new Document("$ne", null)), excludedIds)),
+                QueryUtils.makeQueryFromLogicalExpression(expression, false));
+    }
+
+    @Test
+    public void testIdTranslationInNestedEqualityPredicates()
+    {
+        LogicalExpression byId = new LogicalExpression(new ColumnPredicate("_id", SubstraitOperator.EQUAL, FIRST_ID, new ArrowType.Utf8()));
+        LogicalExpression byName = new LogicalExpression(new ColumnPredicate("name", SubstraitOperator.EQUAL, FIRST_ID, new ArrowType.Utf8()));
+        LogicalExpression expression = new LogicalExpression(SubstraitOperator.OR, List.of(byId, byName));
+
+        Document nameFilter = new Document("name", new Document("$eq", FIRST_ID));
+        assertEquals(new Document("$or", List.of(new Document("_id", new Document("$eq", new ObjectId(FIRST_ID))), nameFilter)),
+                QueryUtils.makeQueryFromLogicalExpression(expression));
+        assertEquals(new Document("$or", List.of(new Document("_id", new Document("$eq", FIRST_ID)), nameFilter)),
+                QueryUtils.makeQueryFromLogicalExpression(expression, false));
     }
 
     @Test
