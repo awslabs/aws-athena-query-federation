@@ -22,7 +22,6 @@ package com.amazonaws.athena.connectors.postgresql;
 import com.amazonaws.athena.connector.lambda.domain.Split;
 import com.amazonaws.athena.connector.lambda.domain.TableName;
 import com.amazonaws.athena.connector.lambda.domain.predicate.Constraints;
-import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connectors.jdbc.connection.DatabaseConnectionConfig;
 import com.amazonaws.athena.connectors.jdbc.connection.DatabaseConnectionInfo;
 import com.amazonaws.athena.connectors.jdbc.connection.GenericJdbcConnectionFactory;
@@ -36,8 +35,6 @@ import org.apache.commons.lang3.Validate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.athena.AthenaClient;
-import software.amazon.awssdk.services.glue.model.ErrorDetails;
-import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
 
@@ -99,9 +96,21 @@ public class PostGreSqlRecordHandler
             preparedStatement.setFetchSize(FETCH_SIZE);
         }
         catch (SQLException e) {
-            throw new AthenaConnectorException(e.getMessage(), ErrorDetails.builder().errorCode(FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION.toString()).build());
+            throw handleBuildSplitSqlException(e);
         }
 
         return preparedStatement;
+    }
+
+    /**
+     * Converts a {@link SQLException} raised while preparing the split query into the exception to throw.
+     * Uses the PostgreSQL SQLSTATE mapping; subclasses for other engines (e.g. Redshift) can override this.
+     *
+     * @param e The SQLException raised while preparing the statement
+     * @return The exception to throw
+     */
+    protected RuntimeException handleBuildSplitSqlException(SQLException e)
+    {
+        return (RuntimeException) PostGreSqlCompositeHandler.handlePostGreSqlException(e);
     }
 }
