@@ -19,6 +19,10 @@
  */
 package com.amazonaws.athena.connectors.neptune;
 
+import com.google.common.collect.ImmutableSet;
+
+import java.util.Set;
+
 public class Constants
 {
    protected Constants() 
@@ -33,7 +37,9 @@ public class Constants
    public static final String CFG_IAM = "iam_enabled";
    public static final String CFG_REGION = "AWS_REGION";
    public static final String CFG_ClUSTER_RES_ID = "neptune_cluster_res_id";
-    
+   public static final String CFG_GLUE_DATABASE_NAME = "glue_database_name";
+   public static final String CFG_GLUE_CATALOG = "glue_catalog";
+
    public static final String SCHEMA_QUERY = "query";
    public static final String SCHEMA_CASE_INSEN = "enable_caseinsensitivematch";
    public static final String SCHEMA_COMPONENT_TYPE = "componenttype";
@@ -51,6 +57,24 @@ public class Constants
     
    public static final String PREFIX_KEY = "prefix_";
    public static final int PREFIX_LEN = PREFIX_KEY.length();
+
+   /**
+    * Table properties the Neptune handlers read from the schema metadata. These always come from the
+    * AWS Glue table definition rather than the schema supplied in the read request.
+    */
+   public static final Set<String> TABLE_PROPERTY_KEYS = ImmutableSet.of(
+           SCHEMA_QUERY,
+           SCHEMA_COMPONENT_TYPE,
+           SCHEMA_GLABEL,
+           SCHEMA_CASE_INSEN,
+           SCHEMA_STRIP_URI,
+           SCHEMA_PREFIX_PROP,
+           SCHEMA_PREFIX_CLASS,
+           SCHEMA_QUERY_MODE,
+           SCHEMA_CLASS_URI,
+           SCHEMA_SUBJECT,
+           SCHEMA_PREDS_PREFIX,
+           QUERY_MODE_SPARQL);
 
    public static final String RDF_COMPONENT_TYPE = "rdf";
    public static final String GREMLIN_QUERY_LIMIT = "limit(10)";
