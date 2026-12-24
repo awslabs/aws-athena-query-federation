@@ -1117,6 +1117,80 @@ public class VerticaMetadataHandlerTest extends TestBase
         Mockito.verify(exportConnection, Mockito.times(1)).close();
     }
 
+    @Test
+    public void doListSchemaNames_DuplicateSchemaRows_ReturnsUniqueSchemas() throws Exception
+    {
+        String[] schema = {"TABLE_SCHEM"};
+        Object[][] values = {{"testDB1"}, {"testDB1"}, {"testDB2"}};
+        AtomicInteger rowNumber = new AtomicInteger(-1);
+        ResultSet resultSet = mockResultSet(schema, values, rowNumber);
+
+        Mockito.when(databaseMetaData.getTables(null, null, null, TABLE_TYPES)).thenReturn(resultSet);
+
+        ListSchemasResponse response = verticaMetadataHandler.doListSchemaNames(allocator,
+                new ListSchemasRequest(federatedIdentity, QUERY_ID, TEST_CATALOG));
+
+        assertEquals(2, response.getSchemas().size());
+        assertTrue(response.getSchemas().contains("testDB1"));
+        assertTrue(response.getSchemas().contains("testDB2"));
+    }
+    
+    @Test
+    public void doGetSplits_PermissionDenied_ThrowsRuntimeException() throws Exception
+    {
+        assertAccessCheckFailure(new SQLException("Permission denied for table", "S1000", 0), "Permission Denied");
+    }
+
+    @Test
+    public void doGetSplits_InsufficientPrivilege_ThrowsRuntimeException() throws Exception
+    {
+        assertAccessCheckFailure(new SQLException("Insufficient privilege to access table", "S1000", 0), "Insufficient privilege");
+    }
+
+    @Test
+    public void doGetSplits_AccessCheckUnexpectedException_ThrowsRuntimeException() throws Exception
+    {
+        Mockito.when(connection.prepareStatement(Mockito.anyString()))
+                .thenThrow(new RuntimeException("unexpected access failure"));
+
+        try {
+            verticaMetadataHandlerMocked.doGetSplits(allocator, createGetSplitsRequest());
+            fail("Expected RuntimeException");
+        } catch (RuntimeException e) {
+            assertEquals("unexpected access failure", e.getMessage());
+        }
+    }
+
+    private void assertAccessCheckFailure(SQLException sqlException, String expectedMessagePart) throws Exception
+    {
+        Mockito.when(connection.prepareStatement(Mockito.anyString())).thenThrow(sqlException);
+
+        try {
+            verticaMetadataHandlerMocked.doGetSplits(allocator, createGetSplitsRequest());
+            fail("Expected RuntimeException");
+        } catch (RuntimeException e) {
+            assertTrue(e.getMessage().contains(expectedMessagePart));
+        }
+    }
+
+    private GetSplitsRequest createGetSplitsRequest()
+    {
+        Schema schema = SchemaBuilder.newBuilder()
+                .addStringField("preparedStmt")
+                .addStringField(TEST_QUERY_ID)
+                .addStringField(AWS_REGION_SQL_FIELD)
+                .build();
+
+        Block partitions = allocator.createBlock(schema);
+        BlockUtils.setValue(partitions.getFieldVector("preparedStmt"), 0, TEST_VALUE);
+        BlockUtils.setValue(partitions.getFieldVector(TEST_QUERY_ID), 0, "123");
+        BlockUtils.setValue(partitions.getFieldVector(AWS_REGION_SQL_FIELD), 0, "us-west-2");
+
+        return new GetSplitsRequest(federatedIdentity, TEST_QUERY_ID, "catalog_name",
+                new TableName("schema", "table_name"), partitions, Collections.emptyList(),
+                new Constraints(Collections.emptyMap(), Collections.emptyList(), Collections.emptyList(), DEFAULT_NO_LIMIT, Collections.emptyMap(), null), null);
+    }
+
     private Schema createTestSchema(String... columnSpecs)
     {
         SchemaBuilder builder = SchemaBuilder.newBuilder();
