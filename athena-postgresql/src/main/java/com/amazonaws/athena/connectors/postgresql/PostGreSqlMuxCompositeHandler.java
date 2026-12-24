@@ -38,4 +38,10 @@ public class PostGreSqlMuxCompositeHandler
     {
         return PostGreSqlCompositeHandler.handlePostGreSqlException(super.handleException(e));
     }
+
+    @Override
+    protected boolean appendErrorCodeToMessage()
+    {
+        return true;
+    }
 }

@@ -349,7 +349,7 @@ public class PostGreSqlRecordHandlerTest extends TestBase
     }
 
     @Test
-    public void buildSplitSqlWithInsufficientPrivilegeSqlStateTest()
+    public void buildSplitSql_withInsufficientPrivilegeSqlState_throwsAccessDenied()
             throws SQLException
     {
         TableName tableName = new TableName(TEST_SCHEMA, TEST_TABLE);

@@ -96,9 +96,21 @@ public class PostGreSqlRecordHandler
             preparedStatement.setFetchSize(FETCH_SIZE);
         }
         catch (SQLException e) {
-            throw (RuntimeException) PostGreSqlCompositeHandler.handlePostGreSqlException(e);
+            throw handleBuildSplitSqlException(e);
         }
 
         return preparedStatement;
+    }
+
+    /**
+     * Converts a {@link SQLException} raised while preparing the split query into the exception to throw.
+     * Uses the PostgreSQL SQLSTATE mapping; subclasses for other engines (e.g. Redshift) can override this.
+     *
+     * @param e The SQLException raised while preparing the statement
+     * @return The exception to throw
+     */
+    protected RuntimeException handleBuildSplitSqlException(SQLException e)
+    {
+        return (RuntimeException) PostGreSqlCompositeHandler.handlePostGreSqlException(e);
     }
 }

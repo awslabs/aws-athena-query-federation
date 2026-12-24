@@ -21,14 +21,13 @@ package com.amazonaws.athena.connectors.postgresql;
 
 import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.handlers.CompositeHandler;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.glue.model.ErrorDetails;
 import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.sql.SQLException;
+import java.util.Locale;
 
 /**
  * Boilerplate composite handler that allows us to use a single Lambda function for both
@@ -39,8 +38,6 @@ import java.sql.SQLException;
 public class PostGreSqlCompositeHandler
         extends CompositeHandler
 {
-    private static final Logger LOGGER = LoggerFactory.getLogger(PostGreSqlCompositeHandler.class);
-
     public PostGreSqlCompositeHandler()
     {
         super(new PostGreSqlMetadataHandler(new PostGreSqlEnvironmentProperties().createEnvironment()), new PostGreSqlRecordHandler(new PostGreSqlEnvironmentProperties().createEnvironment()));
@@ -50,6 +47,12 @@ public class PostGreSqlCompositeHandler
     public Exception handleException(Exception e)
     {
         return handlePostGreSqlException(super.handleException(e));
+    }
+
+    @Override
+    protected boolean appendErrorCodeToMessage()
+    {
+        return true;
     }
 
     /**
@@ -104,8 +107,10 @@ public class PostGreSqlCompositeHandler
                 return FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION;
             case "0A000": // feature_not_supported
                 return FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION;
-            case "57014": // query_canceled (statement_timeout)
-                return FederationSourceErrorCode.OPERATION_TIMEOUT_EXCEPTION;
+            case "57014": // raised for both statement_timeout and explicit cancellation
+                return isStatementTimeout(e)
+                        ? FederationSourceErrorCode.OPERATION_TIMEOUT_EXCEPTION
+                        : FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION;
             case "53300": // too_many_connections
                 return FederationSourceErrorCode.THROTTLING_EXCEPTION;
             default:
@@ -113,11 +118,22 @@ public class PostGreSqlCompositeHandler
         }
 
         switch (sqlState.substring(0, 2)) {
-        case "22": // data_exception
-        case "42": // syntax_error_or_access_rule_violation
-            return FederationSourceErrorCode.INVALID_INPUT_EXCEPTION;
-        default:
-            return FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION;
+            case "22": // data_exception
+            case "42": // syntax_error_or_access_rule_violation
+                return FederationSourceErrorCode.INVALID_INPUT_EXCEPTION;
+            default:
+                return FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION;
+        }
     }
+
+    /**
+     * PostgreSQL reports SQLSTATE 57014 for both statement_timeout ("canceling statement due to statement timeout")
+     * and explicit cancellation ("canceling statement due to user request"); only the message tells them apart.
+     * Server messages may be localized via lc_messages, in which case this returns false.
+     */
+    private static boolean isStatementTimeout(SQLException e)
+    {
+        String message = e.getMessage();
+        return message != null && message.toLowerCase(Locale.ROOT).contains("statement timeout");
     }
 }

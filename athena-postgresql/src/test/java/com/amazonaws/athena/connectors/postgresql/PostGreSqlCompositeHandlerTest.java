@@ -20,6 +20,7 @@
 package com.amazonaws.athena.connectors.postgresql;
 
 import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
+import com.amazonaws.athena.connector.lambda.handlers.CompositeHandler;
 import org.junit.Test;
 import software.amazon.awssdk.services.glue.model.ErrorDetails;
 import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
@@ -67,9 +68,24 @@ public class PostGreSqlCompositeHandlerTest
     }
 
     @Test
-    public void handleException_withQueryCanceled_returnsOperationTimeout()
+    public void handleException_withStatementTimeout_returnsOperationTimeout()
     {
-        assertErrorCode("57014", FederationSourceErrorCode.OPERATION_TIMEOUT_EXCEPTION);
+        SQLException sqlException = new SQLException("ERROR: canceling statement due to statement timeout", "57014");
+        assertEquals(FederationSourceErrorCode.OPERATION_TIMEOUT_EXCEPTION.toString(), errorCodeOf(PostGreSqlCompositeHandler.handlePostGreSqlException(sqlException)));
+    }
+
+    @Test
+    public void handleException_withUserCancellation_returnsInternalService()
+    {
+        SQLException sqlException = new SQLException("ERROR: canceling statement due to user request", "57014");
+        assertEquals(FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION.toString(), errorCodeOf(PostGreSqlCompositeHandler.handlePostGreSqlException(sqlException)));
+    }
+
+    @Test
+    public void handleException_withQueryCanceledAndNullMessage_returnsInternalService()
+    {
+        SQLException sqlException = new SQLException(null, "57014");
+        assertEquals(FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION.toString(), errorCodeOf(PostGreSqlCompositeHandler.handlePostGreSqlException(sqlException)));
     }
 
     @Test
@@ -124,8 +140,7 @@ public class PostGreSqlCompositeHandlerTest
 
         assertTrue(result instanceof AthenaConnectorException);
         assertEquals(FederationSourceErrorCode.ACCESS_DENIED_EXCEPTION.toString(), errorCodeOf(result));
-        // getMessage() appends the error code, which is what Athena shows to the user.
-        assertEquals("permission denied for table orders [" + FederationSourceErrorCode.ACCESS_DENIED_EXCEPTION + "]", result.getMessage());
+        assertEquals("permission denied for table orders", result.getMessage());
         assertEquals("permission denied for table orders", ((AthenaConnectorException) result).getErrorDetails().errorMessage());
         assertSame(sqlException, result.getCause());
     }
@@ -157,7 +172,7 @@ public class PostGreSqlCompositeHandlerTest
     }
 
     @Test
-    public void handleException_instanceMethod_mapsSqlException()
+    public void handleException_withSqlExceptionOnInstance_returnsMappedErrorCode()
     {
         PostGreSqlCompositeHandler handler = mock(PostGreSqlCompositeHandler.class);
         when(handler.handleException(any(Exception.class))).thenCallRealMethod();
@@ -165,6 +180,32 @@ public class PostGreSqlCompositeHandlerTest
         Exception result = handler.handleException(new SQLException("permission denied", "42501"));
 
         assertEquals(FederationSourceErrorCode.ACCESS_DENIED_EXCEPTION.toString(), errorCodeOf(result));
+    }
+
+    @Test
+    public void appendErrorCodeToMessage_forCompositeAndMuxHandlers_returnsTrue()
+    {
+        PostGreSqlCompositeHandler handler = mock(PostGreSqlCompositeHandler.class);
+        when(handler.appendErrorCodeToMessage()).thenCallRealMethod();
+        PostGreSqlMuxCompositeHandler muxHandler = mock(PostGreSqlMuxCompositeHandler.class);
+        when(muxHandler.appendErrorCodeToMessage()).thenCallRealMethod();
+
+        assertTrue(handler.appendErrorCodeToMessage());
+        assertTrue(muxHandler.appendErrorCodeToMessage());
+    }
+
+    @Test
+    public void withErrorCodeInMessage_withMappedSqlException_appendsErrorCodeAndKeepsCause()
+    {
+        PostGreSqlCompositeHandler handler = mock(PostGreSqlCompositeHandler.class);
+        when(handler.handleException(any(Exception.class))).thenCallRealMethod();
+        SQLException sqlException = new SQLException("permission denied for table orders", "42501");
+
+        Exception result = CompositeHandler.withErrorCodeInMessage(handler.handleException(sqlException));
+
+        assertEquals("permission denied for table orders [" + FederationSourceErrorCode.ACCESS_DENIED_EXCEPTION + "]", result.getMessage());
+        assertEquals(FederationSourceErrorCode.ACCESS_DENIED_EXCEPTION.toString(), errorCodeOf(result));
+        assertSame(sqlException, result.getCause().getCause());
     }
 
     private static void assertErrorCode(String sqlState, FederationSourceErrorCode expected)

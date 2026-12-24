@@ -1264,7 +1264,7 @@ public class PostGreSqlMetadataHandlerTest
      * InvalidInputException instead of a plain RuntimeException, and the driver's SQLException is kept as the cause.
      */
     @Test
-    public void wrapNameWithEscapedCharacter_nulByte_throwsInvalidInput()
+    public void wrapNameWithEscapedCharacter_withNulByte_throwsInvalidInput()
     {
         AthenaConnectorException e = assertThrows(AthenaConnectorException.class, () ->
                 postGreSqlMetadataHandler.wrapNameWithEscapedCharacter("bad\u0000name"));
