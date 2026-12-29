@@ -39,8 +39,8 @@ public class HiveQueryStringBuilderTest
 	@Test
 	public void testQueryBuilder()
 	{
-	    String expectedFrom1 = " FROM default.schema.table ";
-	    String expectedFrom2 = " FROM default.table ";
+	    String expectedFrom1 = " FROM `default`.`schema`.`table` ";
+	    String expectedFrom2 = " FROM `default`.`table` ";
 		HiveQueryStringBuilder builder = new HiveQueryStringBuilder(HIVE_QUOTE_CHARACTER, new HiveFederationExpressionParser(HIVE_QUOTE_CHARACTER));
 		String fromResult1 = builder.getFromClauseWithSplit("default", "schema", "table", split);
 		String fromResult2 = builder.getFromClauseWithSplit("default", "", "table", split);
@@ -48,4 +48,11 @@ public class HiveQueryStringBuilderTest
 		Assert.assertEquals(expectedFrom2, fromResult2);
 	}
 
+
+	@Test
+	public void fromClauseDoublesBackticksInNames()
+	{
+		HiveQueryStringBuilder builder = new HiveQueryStringBuilder(HIVE_QUOTE_CHARACTER, new HiveFederationExpressionParser(HIVE_QUOTE_CHARACTER));
+		Assert.assertEquals(" FROM `c``x`.`s``y`.`t``z` ", builder.getFromClauseWithSplit("c`x", "s`y", "t`z", split));
+	}
 }
