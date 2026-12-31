@@ -68,6 +68,7 @@ import static com.amazonaws.athena.connectors.neptune.qpt.NeptuneGremlinQueryPas
 import static com.amazonaws.athena.connectors.neptune.qpt.NeptuneGremlinQueryPassthrough.TRAVERSE;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.mockito.junit.MockitoJUnitRunner;
@@ -182,6 +183,29 @@ public class NeptuneMetadataHandlerTest extends TestBase {
 
         logger.info("doGetTable - {}", res);
         logger.info("doGetTable - exit");
+    }
+
+    @Test
+    public void doGetTable_otherDatabaseWhenConfigured_throwsNotFound() {
+        NeptuneMetadataHandler configured = new NeptuneMetadataHandler(glue, neptuneConnection,
+                new LocalKeyFactory(), mock(SecretsManagerClient.class), mock(AthenaClient.class), "spill-bucket",
+                "spill-prefix", com.google.common.collect.ImmutableMap.of("glue_database_name", "graph_a"));
+        GetTableRequest req = new GetTableRequest(IDENTITY, "queryId", "default", new TableName("graph_b", "table1"), Collections.emptyMap());
+
+        assertThrows(AthenaConnectorException.class, () -> configured.doGetTable(allocator, req));
+        verifyNoInteractions(glue);
+    }
+
+    @Test
+    public void doListTables_otherDatabaseWhenConfigured_throwsNotFound() {
+        NeptuneMetadataHandler configured = new NeptuneMetadataHandler(glue, neptuneConnection,
+                new LocalKeyFactory(), mock(SecretsManagerClient.class), mock(AthenaClient.class), "spill-bucket",
+                "spill-prefix", com.google.common.collect.ImmutableMap.of("glue_database_name", "graph_a"));
+        ListTablesRequest req = new ListTablesRequest(IDENTITY, "queryId", "default",
+                "graph_b", null, UNLIMITED_PAGE_SIZE_VALUE);
+
+        assertThrows(AthenaConnectorException.class, () -> configured.doListTables(allocator, req));
+        verifyNoInteractions(glue);
     }
 
     @Test
