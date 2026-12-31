@@ -27,7 +27,7 @@
     catch(err) {
     }
 //-->
-var data = {"i0":10,"i1":10,"i2":10,"i3":10,"i4":10};
+var data = {"i0":10,"i1":10,"i2":10,"i3":10,"i4":10,"i5":10};
 var tabs = {65535:["t0","All Methods"],2:["t2","Instance Methods"],8:["t4","Concrete Methods"]};
 var altColor = "altColor";
 var rowColor = "rowColor";
@@ -210,6 +210,13 @@ extends <a href="../../jdbc/manager/FederationExpressionParser.html" title="clas
 </tr>
 <tr id="i4" class="altColor">
 <td class="colFirst"><code><a href="https://docs.oracle.com/en/java/javase/11/docs/api/java.base/java/lang/String.html?is-external=true" title="class or interface in java.lang" class="externalLink">String</a></code></td>
+<th class="colSecond" scope="row"><code><span class="memberNameLink"><a href="#parseVariableExpression(com.amazonaws.athena.connector.lambda.domain.predicate.expression.VariableExpression)">parseVariableExpression</a></span>&#8203;(<a href="../../../connector/lambda/domain/predicate/expression/VariableExpression.html" title="class in com.amazonaws.athena.connector.lambda.domain.predicate.expression">VariableExpression</a>&nbsp;variableExpression)</code></th>
+<td class="colLast">
+<div class="block">Various connectors have different standards for wrapping column names in some specific quote character.</div>
+</td>
+</tr>
+<tr id="i5" class="rowColor">
+<td class="colFirst"><code><a href="https://docs.oracle.com/en/java/javase/11/docs/api/java.base/java/lang/String.html?is-external=true" title="class or interface in java.lang" class="externalLink">String</a></code></td>
 <th class="colSecond" scope="row"><code><span class="memberNameLink"><a href="#writeArrayConstructorClause(java.util.List)">writeArrayConstructorClause</a></span>&#8203;(<a href="https://docs.oracle.com/en/java/javase/11/docs/api/java.base/java/util/List.html?is-external=true" title="class or interface in java.util" class="externalLink">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/11/docs/api/java.base/java/lang/String.html?is-external=true" title="class or interface in java.lang" class="externalLink">String</a>&gt;&nbsp;arguments)</code></th>
 <td class="colLast">&nbsp;</td>
 </tr>
@@ -219,7 +226,7 @@ extends <a href="../../jdbc/manager/FederationExpressionParser.html" title="clas
 <!--   -->
 </a>
 <h3>Methods inherited from class&nbsp;com.amazonaws.athena.connectors.jdbc.manager.<a href="../../jdbc/manager/FederationExpressionParser.html" title="class in com.amazonaws.athena.connectors.jdbc.manager">FederationExpressionParser</a></h3>
-<code><a href="../../jdbc/manager/FederationExpressionParser.html#parseComplexExpressions(java.util.List,com.amazonaws.athena.connector.lambda.domain.predicate.Constraints,java.util.List)">parseComplexExpressions</a>, <a href="../../jdbc/manager/FederationExpressionParser.html#parseConstantExpression(com.amazonaws.athena.connector.lambda.domain.predicate.expression.ConstantExpression,java.util.List)">parseConstantExpression</a>, <a href="../../jdbc/manager/FederationExpressionParser.html#parseFunctionCallExpression(com.amazonaws.athena.connector.lambda.domain.predicate.expression.FunctionCallExpression,java.util.List)">parseFunctionCallExpression</a>, <a href="../../jdbc/manager/FederationExpressionParser.html#parseVariableExpression(com.amazonaws.athena.connector.lambda.domain.predicate.expression.VariableExpression)">parseVariableExpression</a></code></li>
+<code><a href="../../jdbc/manager/FederationExpressionParser.html#parseComplexExpressions(java.util.List,com.amazonaws.athena.connector.lambda.domain.predicate.Constraints,java.util.List)">parseComplexExpressions</a>, <a href="../../jdbc/manager/FederationExpressionParser.html#parseConstantExpression(com.amazonaws.athena.connector.lambda.domain.predicate.expression.ConstantExpression,java.util.List)">parseConstantExpression</a>, <a href="../../jdbc/manager/FederationExpressionParser.html#parseFunctionCallExpression(com.amazonaws.athena.connector.lambda.domain.predicate.expression.FunctionCallExpression,java.util.List)">parseFunctionCallExpression</a></code></li>
 </ul>
 <ul class="blockList">
 <li class="blockList"><a id="methods.inherited.from.class.java.lang.Object">
@@ -294,6 +301,22 @@ extends <a href="../../jdbc/manager/FederationExpressionParser.html" title="clas
 <dt><span class="paramLabel">Parameters:</span></dt>
 <dd><code>functionCallExpression</code> - </dd>
 <dt><span class="returnLabel">Returns:</span></dt>
+</dl>
+</li>
+</ul>
+<a id="parseVariableExpression(com.amazonaws.athena.connector.lambda.domain.predicate.expression.VariableExpression)">
+<!--   -->
+</a>
+<ul class="blockList">
+<li class="blockList">
+<h4>parseVariableExpression</h4>
+<pre class="methodSignature">public&nbsp;<a href="https://docs.oracle.com/en/java/javase/11/docs/api/java.base/java/lang/String.html?is-external=true" title="class or interface in java.lang" class="externalLink">String</a>&nbsp;parseVariableExpression&#8203;(<a href="../../../connector/lambda/domain/predicate/expression/VariableExpression.html" title="class in com.amazonaws.athena.connector.lambda.domain.predicate.expression">VariableExpression</a>&nbsp;variableExpression)</pre>
+<div class="block"><span class="descfrmTypeLabel">Description copied from class:&nbsp;<code><a href="../../jdbc/manager/FederationExpressionParser.html#parseVariableExpression(com.amazonaws.athena.connector.lambda.domain.predicate.expression.VariableExpression)">FederationExpressionParser</a></code></span></div>
+<div class="block">Various connectors have different standards for wrapping column names in some specific quote character.
+ This default implementation just returns the column name for connectors that don't have this specification.</div>
+<dl>
+<dt><span class="overrideSpecifyLabel">Overrides:</span></dt>
+<dd><code><a href="../../jdbc/manager/FederationExpressionParser.html#parseVariableExpression(com.amazonaws.athena.connector.lambda.domain.predicate.expression.VariableExpression)">parseVariableExpression</a></code>&nbsp;in class&nbsp;<code><a href="../../jdbc/manager/FederationExpressionParser.html" title="class in com.amazonaws.athena.connectors.jdbc.manager">FederationExpressionParser</a></code></dd>
 </dl>
 </li>
 </ul>

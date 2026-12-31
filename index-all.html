@@ -621,6 +621,10 @@ $('.navPadding').css('padding-top', $('.fixedNav').css("height"));
 </a>
 <h2 class="title">B</h2>
 <dl>
+<dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/google/bigquery/BigQuerySqlUtils.html#backtickQuotedIdentifier(java.lang.String)">backtickQuotedIdentifier(String)</a></span> - Static method in class com.amazonaws.athena.connectors.google.bigquery.<a href="com/amazonaws/athena/connectors/google/bigquery/BigQuerySqlUtils.html" title="class in com.amazonaws.athena.connectors.google.bigquery">BigQuerySqlUtils</a></dt>
+<dd>
+<div class="block">BigQuery Standard SQL backtick-quoted identifier; escape backslash and backtick inside the identifier.</div>
+</dd>
 <dt><a href="com/amazonaws/athena/connector/lambda/serde/BaseDeserializer.html" title="class in com.amazonaws.athena.connector.lambda.serde"><span class="typeNameLink">BaseDeserializer</span></a>&lt;<a href="com/amazonaws/athena/connector/lambda/serde/BaseDeserializer.html" title="type parameter in BaseDeserializer">T</a>&gt; - Class in <a href="com/amazonaws/athena/connector/lambda/serde/package-summary.html">com.amazonaws.athena.connector.lambda.serde</a></dt>
 <dd>&nbsp;</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connector/lambda/serde/BaseDeserializer.html#%3Cinit%3E(java.lang.Class)">BaseDeserializer(Class&lt;T&gt;)</a></span> - Constructor for class com.amazonaws.athena.connector.lambda.serde.<a href="com/amazonaws/athena/connector/lambda/serde/BaseDeserializer.html" title="class in com.amazonaws.athena.connector.lambda.serde">BaseDeserializer</a></dt>
@@ -736,7 +740,7 @@ $('.navPadding').css('padding-top', $('.fixedNav').css("height"));
 <dd>&nbsp;</dd>
 <dt><a href="com/amazonaws/athena/connectors/google/bigquery/BigQuerySqlUtils.html" title="class in com.amazonaws.athena.connectors.google.bigquery"><span class="typeNameLink">BigQuerySqlUtils</span></a> - Class in <a href="com/amazonaws/athena/connectors/google/bigquery/package-summary.html">com.amazonaws.athena.connectors.google.bigquery</a></dt>
 <dd>
-<div class="block">Utilities that help with Sql operations using StringTemplate.</div>
+<div class="block">Utilities that help with Sql operations using StringTemplate, and escaping for dynamic SQL fragments.</div>
 </dd>
 <dt><a href="com/amazonaws/athena/connectors/google/bigquery/BigQueryStorageApiUtils.html" title="class in com.amazonaws.athena.connectors.google.bigquery"><span class="typeNameLink">BigQueryStorageApiUtils</span></a> - Class in <a href="com/amazonaws/athena/connectors/google/bigquery/package-summary.html">com.amazonaws.athena.connectors.google.bigquery</a></dt>
 <dd>
@@ -4348,6 +4352,10 @@ $('.navPadding').css('padding-top', $('.fixedNav').css("height"));
 <dd>&nbsp;</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connector/lambda/metadata/glue/GlueTypeParser.html#ESCAPE_CHAR">ESCAPE_CHAR</a></span> - Static variable in class com.amazonaws.athena.connector.lambda.metadata.glue.<a href="com/amazonaws/athena/connector/lambda/metadata/glue/GlueTypeParser.html" title="class in com.amazonaws.athena.connector.lambda.metadata.glue">GlueTypeParser</a></dt>
 <dd>&nbsp;</dd>
+<dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/google/bigquery/BigQuerySqlUtils.html#escapeForSingleQuotedStringLiteral(java.lang.String)">escapeForSingleQuotedStringLiteral(String)</a></span> - Static method in class com.amazonaws.athena.connectors.google.bigquery.<a href="com/amazonaws/athena/connectors/google/bigquery/BigQuerySqlUtils.html" title="class in com.amazonaws.athena.connectors.google.bigquery">BigQuerySqlUtils</a></dt>
+<dd>
+<div class="block">Escape a value for use inside a BigQuery single-quoted string literal (BigQuery: backslash escaping).</div>
+</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/jdbc/manager/JdbcMetadataHandler.html#escapeNamePattern(java.lang.String,java.lang.String)">escapeNamePattern(String, String)</a></span> - Method in class com.amazonaws.athena.connectors.jdbc.manager.<a href="com/amazonaws/athena/connectors/jdbc/manager/JdbcMetadataHandler.html" title="class in com.amazonaws.athena.connectors.jdbc.manager">JdbcMetadataHandler</a></dt>
 <dd>&nbsp;</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/redis/lettuce/RedisCommandsWrapper.html#evalReadOnly(byte%5B%5D,io.lettuce.core.ScriptOutputType,K%5B%5D,V...)">evalReadOnly(byte[], ScriptOutputType, K[], V...)</a></span> - Method in class com.amazonaws.athena.connectors.redis.lettuce.<a href="com/amazonaws/athena/connectors/redis/lettuce/RedisCommandsWrapper.html" title="class in com.amazonaws.athena.connectors.redis.lettuce">RedisCommandsWrapper</a></dt>
@@ -5563,6 +5571,14 @@ $('.navPadding').css('padding-top', $('.fixedNav').css("height"));
 <div class="block">Extracted method for environment variables to allow overriding in tests.</div>
 </dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connector/lambda/exceptions/AthenaConnectorException.html#getErrorDetails()">getErrorDetails()</a></span> - Method in exception com.amazonaws.athena.connector.lambda.exceptions.<a href="com/amazonaws/athena/connector/lambda/exceptions/AthenaConnectorException.html" title="class in com.amazonaws.athena.connector.lambda.exceptions">AthenaConnectorException</a></dt>
+<dd>&nbsp;</dd>
+<dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/google/bigquery/query/BigQueryQueryBuilder.html#getEscapedProjection()">getEscapedProjection()</a></span> - Method in class com.amazonaws.athena.connectors.google.bigquery.query.<a href="com/amazonaws/athena/connectors/google/bigquery/query/BigQueryQueryBuilder.html" title="class in com.amazonaws.athena.connectors.google.bigquery.query">BigQueryQueryBuilder</a></dt>
+<dd>
+<div class="block">Projection column names as backtick-quoted BigQuery identifiers (for StringTemplate).</div>
+</dd>
+<dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/google/bigquery/query/BigQueryQueryBuilder.html#getEscapedSchemaRef()">getEscapedSchemaRef()</a></span> - Method in class com.amazonaws.athena.connectors.google.bigquery.query.<a href="com/amazonaws/athena/connectors/google/bigquery/query/BigQueryQueryBuilder.html" title="class in com.amazonaws.athena.connectors.google.bigquery.query">BigQueryQueryBuilder</a></dt>
+<dd>&nbsp;</dd>
+<dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/google/bigquery/query/BigQueryQueryBuilder.html#getEscapedTableRef()">getEscapedTableRef()</a></span> - Method in class com.amazonaws.athena.connectors.google.bigquery.query.<a href="com/amazonaws/athena/connectors/google/bigquery/query/BigQueryQueryBuilder.html" title="class in com.amazonaws.athena.connectors.google.bigquery.query">BigQueryQueryBuilder</a></dt>
 <dd>&nbsp;</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connector/lambda/domain/predicate/Constraints.html#getExpression()">getExpression()</a></span> - Method in class com.amazonaws.athena.connector.lambda.domain.predicate.<a href="com/amazonaws/athena/connector/lambda/domain/predicate/Constraints.html" title="class in com.amazonaws.athena.connector.lambda.domain.predicate">Constraints</a></dt>
 <dd>&nbsp;</dd>
@@ -6866,8 +6882,6 @@ $('.navPadding').css('padding-top', $('.fixedNav').css("height"));
 <dd>
 <div class="block">Returns the schema name that tables should be listed for.</div>
 </dd>
-<dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/google/bigquery/query/BigQueryQueryBuilder.html#getSchemaName()">getSchemaName()</a></span> - Method in class com.amazonaws.athena.connectors.google.bigquery.query.<a href="com/amazonaws/athena/connectors/google/bigquery/query/BigQueryQueryBuilder.html" title="class in com.amazonaws.athena.connectors.google.bigquery.query">BigQueryQueryBuilder</a></dt>
-<dd>&nbsp;</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/docdb/DocDBCaseInsensitiveResolver.html#getSchemaNameCaseInsensitiveMatch(java.util.Map,com.mongodb.client.MongoClient,java.lang.String)">getSchemaNameCaseInsensitiveMatch(Map&lt;String, String&gt;, MongoClient, String)</a></span> - Static method in class com.amazonaws.athena.connectors.docdb.<a href="com/amazonaws/athena/connectors/docdb/DocDBCaseInsensitiveResolver.html" title="class in com.amazonaws.athena.connectors.docdb">DocDBCaseInsensitiveResolver</a></dt>
 <dd>&nbsp;</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connector/lambda/metadata/ListSchemasResponse.html#getSchemas()">getSchemas()</a></span> - Method in class com.amazonaws.athena.connector.lambda.metadata.<a href="com/amazonaws/athena/connector/lambda/metadata/ListSchemasResponse.html" title="class in com.amazonaws.athena.connector.lambda.metadata">ListSchemasResponse</a></dt>
@@ -7321,8 +7335,6 @@ $('.navPadding').css('padding-top', $('.fixedNav').css("height"));
 <dd>
 <div class="block">The fully qualified name of the table represented by this TableProvider.</div>
 </dd>
-<dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/google/bigquery/query/BigQueryQueryBuilder.html#getTableName()">getTableName()</a></span> - Method in class com.amazonaws.athena.connectors.google.bigquery.query.<a href="com/amazonaws/athena/connectors/google/bigquery/query/BigQueryQueryBuilder.html" title="class in com.amazonaws.athena.connectors.google.bigquery.query">BigQueryQueryBuilder</a></dt>
-<dd>&nbsp;</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/docdb/DocDBCaseInsensitiveResolver.html#getTableNameCaseInsensitiveMatch(java.util.Map,com.mongodb.client.MongoDatabase,java.lang.String)">getTableNameCaseInsensitiveMatch(Map&lt;String, String&gt;, MongoDatabase, String)</a></span> - Static method in class com.amazonaws.athena.connectors.docdb.<a href="com/amazonaws/athena/connectors/docdb/DocDBCaseInsensitiveResolver.html" title="class in com.amazonaws.athena.connectors.docdb">DocDBCaseInsensitiveResolver</a></dt>
 <dd>&nbsp;</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/jdbc/resolver/JDBCCaseResolver.html#getTableNameFromQueryAnnotation(com.amazonaws.athena.connector.lambda.domain.TableName)">getTableNameFromQueryAnnotation(TableName)</a></span> - Method in class com.amazonaws.athena.connectors.jdbc.resolver.<a href="com/amazonaws/athena/connectors/jdbc/resolver/JDBCCaseResolver.html" title="class in com.amazonaws.athena.connectors.jdbc.resolver">JDBCCaseResolver</a></dt>
@@ -10027,6 +10039,8 @@ $('.navPadding').css('padding-top', $('.fixedNav').css("height"));
 <dd>
 <div class="block">Parses a Substrait expression into a logical expression tree that preserves AND/OR/NOT hierarchy.</div>
 </dd>
+<dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/google/bigquery/BigQueryFederationExpressionParser.html#parseVariableExpression(com.amazonaws.athena.connector.lambda.domain.predicate.expression.VariableExpression)">parseVariableExpression(VariableExpression)</a></span> - Method in class com.amazonaws.athena.connectors.google.bigquery.<a href="com/amazonaws/athena/connectors/google/bigquery/BigQueryFederationExpressionParser.html" title="class in com.amazonaws.athena.connectors.google.bigquery">BigQueryFederationExpressionParser</a></dt>
+<dd>&nbsp;</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/jdbc/manager/FederationExpressionParser.html#parseVariableExpression(com.amazonaws.athena.connector.lambda.domain.predicate.expression.VariableExpression)">parseVariableExpression(VariableExpression)</a></span> - Method in class com.amazonaws.athena.connectors.jdbc.manager.<a href="com/amazonaws/athena/connectors/jdbc/manager/FederationExpressionParser.html" title="class in com.amazonaws.athena.connectors.jdbc.manager">FederationExpressionParser</a></dt>
 <dd>
 <div class="block">Various connectors have different standards for wrapping column names in some specific quote character.</div>
@@ -11727,6 +11741,10 @@ $('.navPadding').css('padding-top', $('.fixedNav').css("height"));
 </dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/snowflake/SnowflakeQueryStringBuilder.html#singleQuote(java.lang.String)">singleQuote(String)</a></span> - Method in class com.amazonaws.athena.connectors.snowflake.<a href="com/amazonaws/athena/connectors/snowflake/SnowflakeQueryStringBuilder.html" title="class in com.amazonaws.athena.connectors.snowflake">SnowflakeQueryStringBuilder</a></dt>
 <dd>&nbsp;</dd>
+<dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/google/bigquery/BigQuerySqlUtils.html#singleQuotedStringLiteral(java.lang.String)">singleQuotedStringLiteral(String)</a></span> - Static method in class com.amazonaws.athena.connectors.google.bigquery.<a href="com/amazonaws/athena/connectors/google/bigquery/BigQuerySqlUtils.html" title="class in com.amazonaws.athena.connectors.google.bigquery">BigQuerySqlUtils</a></dt>
+<dd>
+<div class="block">A BigQuery Standard SQL single-quoted string literal for the given value.</div>
+</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connectors/elasticsearch/CacheableAwsRestHighLevelClient.html#size()">size()</a></span> - Method in class com.amazonaws.athena.connectors.elasticsearch.<a href="com/amazonaws/athena/connectors/elasticsearch/CacheableAwsRestHighLevelClient.html" title="class in com.amazonaws.athena.connectors.elasticsearch">CacheableAwsRestHighLevelClient</a></dt>
 <dd>&nbsp;</dd>
 <dt><span class="memberNameLink"><a href="com/amazonaws/athena/connector/integ/IntegrationTestBase.html#skipColumnHeaderRow(java.util.List)">skipColumnHeaderRow(List&lt;Row&gt;)</a></span> - Method in class com.amazonaws.athena.connector.integ.<a href="com/amazonaws/athena/connector/integ/IntegrationTestBase.html" title="class in com.amazonaws.athena.connector.integ">IntegrationTestBase</a></dt>
