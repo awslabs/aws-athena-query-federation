@@ -25,10 +25,15 @@ import org.apache.arrow.vector.types.DateUnit;
 import org.apache.arrow.vector.types.FloatingPointPrecision;
 import org.apache.arrow.vector.types.TimeUnit;
 import org.apache.arrow.vector.types.pojo.ArrowType;
+import org.apache.arrow.vector.types.pojo.Field;
+import org.apache.arrow.vector.types.pojo.FieldType;
+import org.apache.arrow.vector.types.pojo.Schema;
 import org.apache.commons.lang3.tuple.Pair;
 import org.junit.Test;
 
 import java.math.BigDecimal;
+import java.nio.ByteBuffer;
+import java.util.Collections;
 import java.time.ZonedDateTime;
 import java.time.ZoneOffset;
 
@@ -310,6 +315,32 @@ public class SubstraitLiteralConverterTest
         ArrowType.Decimal decimalType = (ArrowType.Decimal) result.getRight();
         assertEquals(10, decimalType.getPrecision());
         assertEquals(2, decimalType.getScale());
+        // Arrow's Decimal takes a bit width (128 or 256), not the 16-byte width of the value.
+        assertEquals(128, decimalType.getBitWidth());
+    }
+
+    @Test
+    public void testExtractDecimalLiteralTypeSurvivesSchemaRoundTrip()
+    {
+        // A decimal literal (e.g. a numeric DynamoDB hash key in an IN list) ends up in a partition block schema that
+        // is serialized and read back; Arrow rejects any decimal bit width other than 128 or 256 when reading it.
+        byte[] decimalBytes = new byte[16];
+        decimalBytes[15] = 5;
+        Expression expr = Expression.newBuilder()
+                .setLiteral(Expression.Literal.newBuilder()
+                        .setDecimal(Expression.Literal.Decimal.newBuilder()
+                                .setValue(ByteString.copyFrom(decimalBytes))
+                                .setPrecision(38)
+                                .setScale(9)
+                                .build())
+                        .build())
+                .build();
+
+        ArrowType type = SubstraitLiteralConverter.extractLiteralValue(expr).getRight();
+        Schema schema = new Schema(Collections.singletonList(new Field("id", FieldType.nullable(type), null)));
+
+        Schema roundTripped = Schema.deserializeMessage(ByteBuffer.wrap(schema.serializeAsMessage()));
+        assertEquals(schema, roundTripped);
     }
 
     @Test
