@@ -169,7 +169,8 @@ public class CompositeHandler
             }
         }
         catch (Exception ex) {
-            throw handleException(ex);
+            Exception handled = handleException(ex);
+            throw appendErrorCodeToMessage() ? withErrorCodeInMessage(handled) : handled;
         }
     }
 
@@ -190,6 +191,70 @@ public class CompositeHandler
                     ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
         }
         return e;
+    }
+
+    /**
+     * Whether the exception thrown to Lambda should carry its error code in the message. The Lambda error payload
+     * that Athena receives contains only the exception message, not {@link ErrorDetails}. Disabled by default so
+     * connectors that have not opted in keep their existing error text.
+     *
+     * @return true to append the error code to the message of the exception thrown to Lambda
+     */
+    protected boolean appendErrorCodeToMessage()
+    {
+        return false;
+    }
+
+    /**
+     * Returns an {@link AthenaConnectorException} whose message ends with {@code " [<errorCode>]"}, with {@code e} as
+     * its cause. Returns {@code e} unchanged if it is not exactly an {@link AthenaConnectorException} (subclasses keep
+     * their type), has no error code, or its message already ends with the error code.
+     *
+     * @param e the exception to be thrown to Lambda
+     * @return the exception with the error code in its message, or {@code e} unchanged
+     */
+    public static Exception withErrorCodeInMessage(Exception e)
+    {
+        if (e == null || e.getClass() != AthenaConnectorException.class) {
+            return e;
+        }
+        AthenaConnectorException ace = (AthenaConnectorException) e;
+        ErrorDetails details = ace.getErrorDetails();
+        if (details == null || details.errorCode() == null) {
+            return e;
+        }
+        String suffix = " [" + details.errorCode() + "]";
+        String message = ace.getMessage() != null ? ace.getMessage() : "";
+        if (message.endsWith(suffix)) {
+            return e;
+        }
+        return ace.getResponse() != null
+                ? new AthenaConnectorException(ace.getResponse(), message + suffix, ace, details)
+                : new AthenaConnectorException(message + suffix, ace, details);
+    }
+
+    /**
+     * Walks the cause chain of {@code throwable} and returns the first cause that is an instance of {@code type}.
+     * Returns {@code null} if no matching cause is found. Self-referential cause loops are terminated safely.
+     *
+     * @param throwable the throwable whose cause chain to search
+     * @param type the type of cause to find
+     * @param <T> the expected throwable type
+     * @return the first matching cause, or {@code null} if none is found
+     */
+    public static <T extends Throwable> T findCause(Throwable throwable, Class<T> type)
+    {
+        Throwable current = throwable;
+        while (current != null) {
+            if (type.isInstance(current)) {
+                return type.cast(current);
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+            current = current.getCause();
+        }
+        return null;
     }
 
     /**

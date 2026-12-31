@@ -64,6 +64,7 @@ import org.junit.rules.TestName;
 import org.junit.runner.RunWith;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
 import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 import software.amazon.awssdk.services.kms.model.KmsException;
 
@@ -71,6 +72,7 @@ import org.junit.runners.Parameterized;
 import org.junit.runners.Parameterized.Parameters;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Collections;
@@ -81,7 +83,10 @@ import java.util.UUID;
 
 import static com.amazonaws.athena.connector.lambda.domain.predicate.Constraints.DEFAULT_NO_LIMIT;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -358,6 +363,158 @@ public class CompositeHandlerTest {
         Exception result = compositeHandler.handleException(runtimeException);
 
         assertEquals(runtimeException, result);
+    }
+
+    /**
+     * Nested so {@link Enclosed} discovers these tests. Outer-class {@code @Test} methods are not run.
+     */
+    public static class FindCauseTest
+    {
+        @Test
+        public void findCause_withMatchingCauseInChain_returnsCause()
+        {
+            IOException root = new IOException("root");
+            RuntimeException wrapped = new RuntimeException(new IllegalStateException(root));
+
+            assertSame(root, CompositeHandler.findCause(wrapped, IOException.class));
+            assertSame(wrapped, CompositeHandler.findCause(wrapped, RuntimeException.class));
+            assertNull(CompositeHandler.findCause(wrapped, java.sql.SQLException.class));
+            assertNull(CompositeHandler.findCause(null, IOException.class));
+        }
+
+        @Test
+        public void findCause_withSelfCauseLoop_terminatesSafely()
+        {
+            Exception selfCause = new Exception("loop") {
+                @Override
+                public synchronized Throwable getCause()
+                {
+                    return this;
+                }
+            };
+
+            assertSame(selfCause, CompositeHandler.findCause(selfCause, Exception.class));
+            assertNull(CompositeHandler.findCause(selfCause, IOException.class));
+        }
+    }
+
+    /**
+     * Nested so {@link Enclosed} discovers these tests. Outer-class {@code @Test} methods are not run.
+     */
+    public static class ErrorCodeInMessageTest
+    {
+        private static final String INVALID_INPUT = FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString();
+
+        private static CompositeHandler handler(boolean appendErrorCode)
+        {
+            return new CompositeHandler(mock(MetadataHandler.class), mock(RecordHandler.class))
+            {
+                @Override
+                protected boolean appendErrorCodeToMessage()
+                {
+                    return appendErrorCode;
+                }
+            };
+        }
+
+        private static AthenaConnectorException invalidInput(String message)
+        {
+            return new AthenaConnectorException(message, ErrorDetails.builder().errorCode(INVALID_INPUT).build());
+        }
+
+        @Test
+        public void appendErrorCodeToMessage_byDefault_returnsFalse()
+        {
+            CompositeHandler compositeHandler = new CompositeHandler(mock(MetadataHandler.class), mock(RecordHandler.class));
+
+            assertFalse(compositeHandler.appendErrorCodeToMessage());
+        }
+
+        @Test
+        public void handleRequest_whenNotOptedIn_throwsOriginalMessage()
+        {
+            AthenaConnectorException e = assertThrows(AthenaConnectorException.class, () ->
+                    handler(false).handleRequest(null, mock(FederationRequest.class), new ByteArrayOutputStream(), null));
+
+            assertTrue(e.getMessage().startsWith("Unknown request class"));
+            assertFalse(e.getMessage().endsWith("[" + INVALID_INPUT + "]"));
+            assertNull(e.getCause());
+        }
+
+        @Test
+        public void handleRequest_whenOptedIn_appendsErrorCodeAndKeepsOriginalAsCause()
+        {
+            AthenaConnectorException e = assertThrows(AthenaConnectorException.class, () ->
+                    handler(true).handleRequest(null, mock(FederationRequest.class), new ByteArrayOutputStream(), null));
+
+            assertTrue(e.getMessage().startsWith("Unknown request class"));
+            assertTrue(e.getMessage().endsWith(" [" + INVALID_INPUT + "]"));
+            assertEquals(INVALID_INPUT, e.getErrorDetails().errorCode());
+            assertTrue(e.getCause() instanceof AthenaConnectorException);
+            assertFalse(e.getCause().getMessage().endsWith("[" + INVALID_INPUT + "]"));
+        }
+
+        @Test
+        public void withErrorCodeInMessage_withErrorCode_appendsErrorCodeAndKeepsCause()
+        {
+            AthenaConnectorException original = invalidInput("bad input");
+
+            Exception result = CompositeHandler.withErrorCodeInMessage(original);
+
+            assertTrue(result instanceof AthenaConnectorException);
+            assertEquals("bad input [" + INVALID_INPUT + "]", result.getMessage());
+            assertSame(original, result.getCause());
+            assertSame(original.getErrorDetails(), ((AthenaConnectorException) result).getErrorDetails());
+            assertNull(((AthenaConnectorException) result).getResponse());
+        }
+
+        @Test
+        public void withErrorCodeInMessage_withResponse_keepsResponse()
+        {
+            Object response = "response";
+            AthenaConnectorException original = new AthenaConnectorException(response, "bad input",
+                    ErrorDetails.builder().errorCode(INVALID_INPUT).build());
+
+            Exception result = CompositeHandler.withErrorCodeInMessage(original);
+
+            assertEquals("bad input [" + INVALID_INPUT + "]", result.getMessage());
+            assertSame(response, ((AthenaConnectorException) result).getResponse());
+        }
+
+        @Test
+        public void withErrorCodeInMessage_whenAlreadySuffixed_returnsSameInstance()
+        {
+            AthenaConnectorException alreadySuffixed = invalidInput("bad input [" + INVALID_INPUT + "]");
+
+            assertSame(alreadySuffixed, CompositeHandler.withErrorCodeInMessage(alreadySuffixed));
+        }
+
+        @Test
+        public void withErrorCodeInMessage_withoutErrorCode_returnsSameInstance()
+        {
+            AthenaConnectorException noCode = new AthenaConnectorException("no code",
+                    ErrorDetails.builder().errorMessage("no code").build());
+
+            assertSame(noCode, CompositeHandler.withErrorCodeInMessage(noCode));
+        }
+
+        @Test
+        public void withErrorCodeInMessage_withNonAthenaConnectorException_returnsSameInstance()
+        {
+            RuntimeException other = new RuntimeException("other");
+
+            assertSame(other, CompositeHandler.withErrorCodeInMessage(other));
+            assertNull(CompositeHandler.withErrorCodeInMessage(null));
+        }
+
+        @Test
+        public void withErrorCodeInMessage_withSubclass_returnsSameInstance()
+        {
+            AthenaConnectorException subclass = new AthenaConnectorException("subclass",
+                    ErrorDetails.builder().errorCode(INVALID_INPUT).build()) {};
+
+            assertSame(subclass, CompositeHandler.withErrorCodeInMessage(subclass));
+        }
     }
 
     /**
