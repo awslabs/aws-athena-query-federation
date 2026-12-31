@@ -128,6 +128,7 @@ public class DocDBRecordHandlerTest
     private static final String QUERY_ID_PREFIX = "queryId-";
     private static final String EXAMPLE_DATABASE = "example";
     private static final String TPCDS_COLLECTION = "tpcds";
+    private static final String STRING_ID = "01a24067-6824-7083-bd06-7bd285238765";
     private DocDBRecordHandler handler;
     private BlockAllocator allocator;
     private List<ByteHolder> mockS3Storage = new ArrayList<>();
@@ -542,6 +543,47 @@ public class DocDBRecordHandlerTest
         assertTrue(response.getRecordCount() == 1);
         String expectedString = "[DbRef : {[_db : otherDb],[_ref : otherColl],[_id : " + id.toHexString() + "]}], [SimpleStruct : {[SomeSimpleStruct : someSimpleStruct]}]";
         assertEquals(expectedString, BlockUtils.rowToString(response.getRecords(), 0));
+    }
+
+    @Test
+    public void testStringIdFromConstraints() throws Exception
+    {
+        ValueSet ids = SortedRangeSet.of(Range.equal(allocator, Types.MinorType.VARCHAR.getType(), STRING_ID));
+        assertIdFilter(Map.of("translate_object_id", "false"), Map.of("_id", ids), null, STRING_ID);
+    }
+
+    @Test
+    public void testStringIdFromQueryPlan() throws Exception
+    {
+        // SELECT _id FROM test_table WHERE _id = '01a24067-6824-7083-bd06-7bd285238765'
+        QueryPlan plan = getQueryPlan("EhMaERABGg1lcXVhbDphbnlfYW55GmwSagpjEmESHQobEgsKA19pZBIECgJiADoMCgp0ZXN0X3RhYmxlGkAaPggBGgIKACIKGggSBgoCEgAiACIqGigKJmIkMDFhMjQwNjctNjgyNC03MDgzLWJkMDYtN2JkMjg1MjM4NzY1EgNfaWQ=");
+        assertIdFilter(Map.of("translate_object_id", "false"), Collections.emptyMap(), plan, STRING_ID);
+    }
+
+    @Test
+    public void testTranslateObjectIdByDefault() throws Exception
+    {
+        ObjectId id = new ObjectId("4ecbe7f9e8c1c9092c000027");
+        ValueSet ids = SortedRangeSet.of(Range.equal(allocator, Types.MinorType.VARCHAR.getType(), id.toHexString()));
+        assertIdFilter(Collections.emptyMap(), Map.of("_id", ids), null, id);
+    }
+
+    private void assertIdFilter(Map<String, String> config, Map<String, ValueSet> summary, QueryPlan plan, Object expectedId) throws Exception
+    {
+        DocDBRecordHandler recordHandler = new DocDBRecordHandler(amazonS3, mockSecretsManager, mockAthena, connectionFactory, config);
+        when(mockCollection.find(any(Document.class))).thenReturn(mockIterable);
+        when(mockIterable.projection(any(Document.class))).thenReturn(mockIterable);
+        when(mockIterable.batchSize(anyInt())).thenReturn(mockIterable);
+        when(mockIterable.iterator()).thenReturn(new StubbingCursor<>(Collections.emptyIterator()));
+
+        Schema schema = SchemaBuilder.newBuilder().addField("_id", Types.MinorType.VARCHAR.getType()).build();
+        Split split = Split.newBuilder(SPILL_LOCATION, keyFactory.create()).add(DOCDB_CONN_STR, CONNECTION_STRING).build();
+        Constraints constraints = new Constraints(summary, Collections.emptyList(), Collections.emptyList(), DEFAULT_NO_LIMIT, Collections.emptyMap(), plan);
+        try (ReadRecordsRequest request = new ReadRecordsRequest(IDENTITY, DEFAULT_CATALOG, QUERY_ID, TABLE_NAME,
+                schema, split, constraints, SPILL_SIZE_LARGE, SPILL_SIZE_LARGE);
+                RecordResponse response = recordHandler.doReadRecords(allocator, request)) {
+            verify(mockCollection).find(new Document("_id", new Document("$eq", expectedId)));
+        }
     }
 
     @Test

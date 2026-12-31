@@ -68,7 +68,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.base.Verify.verify;
@@ -132,9 +131,14 @@ public final class QueryUtils
      */
     public static Document makeQuery(Schema schema, Map<String, ValueSet> constraintSummary)
     {
+        return makeQuery(schema, constraintSummary, true);
+    }
+
+    static Document makeQuery(Schema schema, Map<String, ValueSet> constraintSummary, boolean translateObjectId)
+    {
         Document query = new Document();
         for (Map.Entry<String, ValueSet> entry : constraintSummary.entrySet()) {
-            Document doc = makePredicate(schema.findField(entry.getKey()), entry.getValue());
+            Document doc = makePredicate(schema.findField(entry.getKey()), entry.getValue(), translateObjectId);
             if (doc != null) {
                 query.putAll(doc);
             }
@@ -151,6 +155,11 @@ public final class QueryUtils
      * @return A Document describing the constraint for pushing down into DocumentDB.
      */
     public static Document makePredicate(Field field, ValueSet constraint)
+    {
+        return makePredicate(field, constraint, true);
+    }
+
+    private static Document makePredicate(Field field, ValueSet constraint, boolean translateObjectId)
     {
         String name = field.getName();
 
@@ -228,26 +237,8 @@ public final class QueryUtils
         }
 
         // Add back all of the possible single values either as an equality or an IN predicate
-        if (singleValues.size() == 1) {
-            Object value = singleValues.get(0);
-            if (name.equals(COLUMN_NAME_ID)) {
-                ObjectId objectId = new ObjectId(value.toString());
-                disjuncts.add(documentOf(EQ_OP, objectId));
-            }
-            else {
-                disjuncts.add(documentOf(EQ_OP, value));
-            }
-        }
-        else if (singleValues.size() > 1) {
-            if (name.equals(COLUMN_NAME_ID)) {
-                List<ObjectId> objectIdList = singleValues.stream()
-                        .map(obj -> new ObjectId(obj.toString()))
-                        .collect(Collectors.toList());
-                disjuncts.add(documentOf(IN_OP, objectIdList));
-            }
-            else {
-                disjuncts.add(documentOf(IN_OP, singleValues));
-            }
+        if (!singleValues.isEmpty()) {
+            disjuncts.add(buildEqualityPredicate(singleValues, translateObjectId && COLUMN_NAME_ID.equals(name)));
         }
 
         return orPredicate(disjuncts.stream()
@@ -300,6 +291,11 @@ public final class QueryUtils
      */
     public static Document makeEnhancedQueryFromPlan(Plan plan)
     {
+        return makeEnhancedQueryFromPlan(plan, true);
+    }
+
+    static Document makeEnhancedQueryFromPlan(Plan plan, boolean translateObjectId)
+    {
         if (plan == null || plan.getRelationsList().isEmpty()) {
             return new Document();
         }
@@ -325,7 +321,7 @@ public final class QueryUtils
                 throw new RuntimeException("Failed to parse the filter into a logical expression. "
                         + "Refusing to return all documents unfiltered.");
             }
-            return makeQueryFromLogicalExpression(logicalExpr);
+            return makeQueryFromLogicalExpression(logicalExpr, translateObjectId);
         }
         catch (Exception e) {
             logger.error("Failed to parse Substrait plan into query filter.", e);
@@ -339,6 +335,11 @@ public final class QueryUtils
      */
     static Document makeQueryFromLogicalExpression(LogicalExpression expression)
     {
+        return makeQueryFromLogicalExpression(expression, true);
+    }
+
+    static Document makeQueryFromLogicalExpression(LogicalExpression expression, boolean translateObjectId)
+    {
         if (expression == null) {
             return new Document();
         }
@@ -349,14 +350,14 @@ public final class QueryUtils
             // This ensures all existing optimizations (like $in for multiple EQUAL values) are preserved
             ColumnPredicate predicate = expression.getLeafPredicate();
             return convertColumnPredicatesToDoc(predicate.getColumn(),
-                    Collections.singletonList(predicate));
+                    Collections.singletonList(predicate), translateObjectId);
         }
 
         // Handle logical operators (AND/OR nodes with children)
         // Recursively convert each child expression to MongoDB document
         List<Document> childDocuments = new ArrayList<>();
         for (LogicalExpression child : expression.getChildren()) {
-            Document childDoc = makeQueryFromLogicalExpression(child);
+            Document childDoc = makeQueryFromLogicalExpression(child, translateObjectId);
             if (childDoc != null && !childDoc.isEmpty()) {
                 childDocuments.add(childDoc);
             }
@@ -386,12 +387,13 @@ public final class QueryUtils
     /**
      * Converts a list of ColumnPredicates into a MongoDB predicate Document
      */
-    private static Document convertColumnPredicatesToDoc(String column, List<ColumnPredicate> colPreds)
+    private static Document convertColumnPredicatesToDoc(String column, List<ColumnPredicate> colPreds, boolean translateObjectId)
     {
         if (colPreds == null || colPreds.isEmpty()) {
             return new Document();
         }
 
+        boolean useObjectId = translateObjectId && COLUMN_NAME_ID.equals(column);
         List<Object> equalValues = new ArrayList<>();
         List<Document> otherPredicates = new ArrayList<>();
         for (ColumnPredicate pred : colPreds) {
@@ -423,48 +425,27 @@ public final class QueryUtils
                     otherPredicates.add(new Document(LTE_OP, value));
                     break;
                 case NOT_IN:
-                    handleNotInOperator(column, value, otherPredicates);
+                    if (value instanceof List && !((List<?>) value).isEmpty()) {
+                        otherPredicates.add(buildValueListPredicate(NOTIN_OP, (List<?>) value, useObjectId));
+                    }
                     break;
                 case NAND:
-                    return handleNandOperator((List<ColumnPredicate>) value);
+                    return handleNandOperator((List<ColumnPredicate>) value, translateObjectId);
                 case NOR:
-                    return handleNorOperator((List<ColumnPredicate>) value);
+                    return handleNorOperator((List<ColumnPredicate>) value, translateObjectId);
                 default:
                     throw new UnsupportedOperationException("Unsupported operator: " + op);
             }
         }
-        return buildFinalDocument(column, equalValues, otherPredicates);
-    }
-
-    /**
-     * Handles NOT_IN operator by building a $nin predicate with ObjectId conversion for _id fields.
-     */
-    private static void handleNotInOperator(String column, Object value, List<Document> otherPredicates)
-    {
-        if (value instanceof List) {
-            List<Object> notInValues = (List<Object>) value;
-            if (!notInValues.isEmpty()) {
-                Document notInPredicate;
-                if (column.equals(COLUMN_NAME_ID)) {
-                    List<ObjectId> objectIdList = notInValues.stream()
-                            .map(v -> new ObjectId(v.toString()))
-                            .collect(Collectors.toList());
-                    notInPredicate = new Document(NOTIN_OP, objectIdList);
-                }
-                else {
-                    notInPredicate = new Document(NOTIN_OP, notInValues);
-                }
-                otherPredicates.add(notInPredicate);
-            }
-        }
+        return buildFinalDocument(column, equalValues, otherPredicates, useObjectId);
     }
 
     /**
      * Handles NAND operator: NOT(A AND B AND C) with null exclusion for filtered columns.
      */
-    private static Document handleNandOperator(List<ColumnPredicate> children)
+    private static Document handleNandOperator(List<ColumnPredicate> children, boolean translateObjectId)
     {
-        List<Document> andConditions = buildChildDocuments(children);
+        List<Document> andConditions = buildChildDocuments(children, translateObjectId);
         Set<String> columns = collectColumns(children);
 
         Document nandCondition = new Document(NOR_OP, Collections.singletonList(new Document(AND_OP, andConditions)));
@@ -477,9 +458,9 @@ public final class QueryUtils
      * Handles NOR operator with null exclusion for filtered columns to maintain backward
      * compatibility with filtration through Constraints.
      */
-    private static Document handleNorOperator(List<ColumnPredicate> children)
+    private static Document handleNorOperator(List<ColumnPredicate> children, boolean translateObjectId)
     {
-        List<Document> orConditions = buildChildDocuments(children);
+        List<Document> orConditions = buildChildDocuments(children, translateObjectId);
         Set<String> columns = collectColumns(children);
 
         Document norCondition = new Document(NOR_OP, orConditions);
@@ -517,24 +498,10 @@ public final class QueryUtils
     /**
      * Builds the final MongoDB document from accumulated equality values and other predicates.
      */
-    private static Document buildFinalDocument(String column, List<Object> equalValues, List<Document> otherPredicates)
+    private static Document buildFinalDocument(String column, List<Object> equalValues, List<Document> otherPredicates, boolean useObjectId)
     {
-        if (equalValues.size() > 1) {
-            Document inPredicate = buildValueListPredicate(column, IN_OP, equalValues);
-            if (!otherPredicates.isEmpty()) {
-                return buildAndConditionsForColumn(column, inPredicate, otherPredicates);
-            }
-            return documentOf(column, inPredicate);
-        }
-        else if (equalValues.size() == 1) {
-            Object eqValue = equalValues.get(0);
-            Document equalPredicate;
-            if (column.equals(COLUMN_NAME_ID)) {
-                equalPredicate = new Document(EQ_OP, new ObjectId(eqValue.toString()));
-            }
-            else {
-                equalPredicate = new Document(EQ_OP, eqValue);
-            }
+        if (!equalValues.isEmpty()) {
+            Document equalPredicate = buildEqualityPredicate(equalValues, useObjectId);
             if (!otherPredicates.isEmpty()) {
                 return buildAndConditionsForColumn(column, equalPredicate, otherPredicates);
             }
@@ -546,18 +513,21 @@ public final class QueryUtils
         return new Document();
     }
 
-    /**
-     * Builds a $in or $nin predicate with ObjectId conversion for _id fields.
-     */
-    private static Document buildValueListPredicate(String column, String operator, List<Object> values)
+    private static Document buildEqualityPredicate(List<Object> values, boolean useObjectId)
     {
-        if (column.equals(COLUMN_NAME_ID)) {
-            List<ObjectId> objectIdList = values.stream()
-                    .map(v -> new ObjectId(v.toString()))
-                    .collect(Collectors.toList());
-            return new Document(operator, objectIdList);
+        if (values.size() == 1) {
+            Object value = values.get(0);
+            return documentOf(EQ_OP, useObjectId ? new ObjectId(value.toString()) : value);
         }
-        return new Document(operator, values);
+        return buildValueListPredicate(IN_OP, values, useObjectId);
+    }
+
+    private static Document buildValueListPredicate(String operator, List<?> values, boolean useObjectId)
+    {
+        if (useObjectId) {
+            return documentOf(operator, values.stream().map(value -> new ObjectId(value.toString())).collect(toList()));
+        }
+        return documentOf(operator, values);
     }
 
     /**
@@ -673,13 +643,13 @@ public final class QueryUtils
     /**
      * Helper method to build conditions from child predicates
      */
-    private static List<Document> buildChildDocuments(List<ColumnPredicate> children)
+    private static List<Document> buildChildDocuments(List<ColumnPredicate> children, boolean translateObjectId)
     {
         List<Document> childDocuments = new ArrayList<>();
         for (ColumnPredicate child : children) {
             Document childDoc = convertColumnPredicatesToDoc(
                     child.getColumn(),
-                    Collections.singletonList(child)
+                    Collections.singletonList(child), translateObjectId
             );
             childDocuments.add(childDoc);
         }
